@@ -1,11 +1,29 @@
-import json, os, re, shutil, subprocess, sys, tempfile, time, unittest, zipfile
 from datetime import datetime
+import io
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+import urllib.request
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "app"))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import agyquota as A
+from core.agy_cli import AgyClient, AgyInstaller, HiddenProcessRunner, LoginManager, hidden_startupinfo
+from core.config import AppConfig, ErrorLogger, NO_WINDOW, REFRESH_DEFAULT, SettingsStore, UPDATE_RELEASES_URL
+from core.desktop import SystemMetrics, WindowManager, ensure_icon
+from core.quota import QuotaService
+from core.storage import LogScanner, SCHEMA, UsageDatabase, parse_duration, parse_log_file
+from core.updater import UpdateService, apply_staged_files, extract_update_zip, is_newer_version
 import build_release
 import bump_version
 
@@ -17,23 +35,37 @@ E0101 00:01:00.000000 1 errorreport.go:282] agent executor error: Individual quo
 """
 
 
+def _make_config(tmp_dir: str) -> AppConfig:
+    cfg = AppConfig.from_base(os.path.join(ROOT, "app"), A.APP_VERSION)
+    cfg.root_dir = tmp_dir
+    cfg.data_dir = os.path.join(tmp_dir, "data")
+    cfg.db_path = os.path.join(cfg.data_dir, "usage.db")
+    cfg.settings_path = os.path.join(cfg.data_dir, "settings.json")
+    cfg.profiles_dir = os.path.join(cfg.data_dir, "profiles")
+    cfg.quota_cache_path = os.path.join(cfg.data_dir, "quota_cache.json")
+    cfg.app_icon_path = os.path.join(cfg.data_dir, "app.ico")
+    cfg.log_dir = os.path.join(tmp_dir, "log")
+    cfg.app_log_path = os.path.join(cfg.log_dir, "error.txt")
+    return cfg
+
+
 class ParseLog(unittest.TestCase):
     def parse(self, name):
         d = tempfile.mkdtemp()
         p = os.path.join(d, name)
         with open(p, "w", encoding="utf-8") as f:
             f.write(LOG)
-        return p, A.parse_log(p)
+        return p, parse_log_file(p)
 
     def test_cli_log(self):
         p, (auth, convs, exh) = self.parse("cli-20261231_235800.log")
         t_auth = int(datetime(2026, 12, 31, 23, 59, 1).timestamp())
         self.assertEqual(auth, [(t_auth, "a@x.com", "cli", p)])
-        # hoi thoai truoc dong dang nhap van duoc gan cho tai khoan cua phien
-        self.assertEqual([(c, e) for c, _, e, _ in convs],
-                         [("11111111-1111-1111-1111-111111111111", "a@x.com"),
-                          ("22222222-2222-2222-2222-222222222222", "a@x.com")])
-        # sang nam moi: 01/01 thuoc nam 2027
+        self.assertEqual(
+            [(c, e) for c, _, e, _ in convs],
+            [("11111111-1111-1111-1111-111111111111", "a@x.com"),
+             ("22222222-2222-2222-2222-222222222222", "a@x.com")],
+        )
         t_exh = int(datetime(2027, 1, 1, 0, 1, 0).timestamp())
         self.assertEqual(exh, [(t_exh, "a@x.com", t_exh + 2 * 3600 + 33 * 60 + 19, p)])
 
@@ -42,81 +74,89 @@ class ParseLog(unittest.TestCase):
         self.assertEqual(auth[0][2], "ide")
 
     def test_duration(self):
-        self.assertEqual(A.parse_duration("61h3m12s"), 61 * 3600 + 192)
-        self.assertEqual(A.parse_duration("29m3s"), 29 * 60 + 3)
-        self.assertEqual(A.parse_duration("4.5s"), 4)
+        self.assertEqual(parse_duration("61h3m12s"), 61 * 3600 + 192)
+        self.assertEqual(parse_duration("29m3s"), 29 * 60 + 3)
+        self.assertEqual(parse_duration("4.5s"), 4)
 
 
 class ParseUsage(unittest.TestCase):
     def test_groups_and_reset(self):
-        text = ('{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":['
-                '{"window":"weekly","remaining_fraction":0.4,"reset_time":"2026-12-19T09:45:09Z"},'
-                '{"window":"5h","remaining_fraction":1}]}]}}}')
-        self.assertEqual(A.parse_usage(text), [{"name": "Gemini Models", "buckets": [
-            {"window": "weekly", "remaining": 0.4, "reset": int(datetime.fromisoformat("2026-12-19T09:45:09+00:00").timestamp())},
-            {"window": "5h", "remaining": 1, "reset": None}]}])
+        text = (
+            '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":['
+            '{"window":"weekly","remaining_fraction":0.4,"reset_time":"2026-12-19T09:45:09Z"},'
+            '{"window":"5h","remaining_fraction":1}]}]}}}'
+        )
+        self.assertEqual(
+            AgyClient.parse_usage(text),
+            [{
+                "name": "Gemini Models",
+                "buckets": [
+                    {"window": "weekly", "remaining": 0.4, "reset": int(datetime.fromisoformat("2026-12-19T09:45:09+00:00").timestamp())},
+                    {"window": "5h", "remaining": 1, "reset": None},
+                ],
+            }],
+        )
 
     def test_not_json(self):
-        self.assertIsNone(A.parse_usage("Error: not signed in"))
+        self.assertIsNone(AgyClient.parse_usage("Error: not signed in"))
 
 
 class AccountSettings(unittest.TestCase):
     def setUp(self):
-        self.orig, A.SETTINGS = A.SETTINGS, os.path.join(tempfile.mkdtemp(), "settings.json")
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = _make_config(self.tmp)
+        self.logger = ErrorLogger(self.cfg.log_dir, self.cfg.app_log_path)
+        self.store = SettingsStore(self.cfg, self.logger)
 
     def tearDown(self):
-        A.SETTINGS = self.orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_rename_hide_keeps_profile(self):
-        A.update_account("new@mail.com", profile="new_mail_com")
-        A.save_account_settings({"email": " New@Mail.com ", "alias": "Phụ"})
-        A.save_account_settings({"email": "new@mail.com", "hidden": True})
-        self.assertEqual(A.load_settings()["accounts"]["new@mail.com"],
-                         {"alias": "Phụ", "hidden": True, "profile": "new_mail_com"})
+        self.store.update_account("new@mail.com", profile="new_mail_com")
+        self.store.save_account_settings({"email": " New@Mail.com ", "alias": "Phụ"})
+        self.store.save_account_settings({"email": "new@mail.com", "hidden": True})
+        self.assertEqual(
+            self.store.load()["accounts"]["new@mail.com"],
+            {"alias": "Phụ", "hidden": True, "profile": "new_mail_com"},
+        )
 
     def test_refresh_minutes(self):
-        self.assertEqual(A.refresh_minutes(), A.REFRESH_DEFAULT)  # chua cai dat -> mac dinh
-        A.update_account("a@b.com", alias="x")
-        A.set_refresh_minutes(15)
-        self.assertEqual(A.refresh_minutes(), 15)
-        self.assertEqual(A.load_settings()["accounts"]["a@b.com"]["alias"], "x")  # khong mat cai dat tai khoan
+        self.assertEqual(self.store.refresh_minutes(), REFRESH_DEFAULT)
+        self.store.update_account("a@b.com", alias="x")
+        self.store.set_refresh_minutes(15)
+        self.assertEqual(self.store.refresh_minutes(), 15)
+        self.assertEqual(self.store.load()["accounts"]["a@b.com"]["alias"], "x")
         with self.assertRaises(ValueError):
-            A.set_refresh_minutes(7)
+            self.store.set_refresh_minutes(7)
 
     def test_rejects_bad_email(self):
         with self.assertRaises(ValueError):
-            A.save_account_settings({"email": "khong-phai-email"})
+            self.store.save_account_settings({"email": "khong-phai-email"})
 
 
 class RefreshQuotasProgress(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.orig = (A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, A.find_agy, dict(A.quota_clock), dict(A.quota), dict(A.shared))
-        A.SETTINGS = os.path.join(self.tmp, "settings.json")
-        A.PROFILES = os.path.join(self.tmp, "profiles")
-        A.QUOTA_CACHE = os.path.join(self.tmp, "quota_cache.json")
-        os.makedirs(os.path.join(A.PROFILES, "u1_mail_com"), exist_ok=True)
-        A.update_account("u1@mail.com", profile="u1_mail_com")
-        A.quota.clear()
+        self.cfg = _make_config(self.tmp)
+        self.app = A.AgyQuotaApp(self.cfg)
+        os.makedirs(os.path.join(self.cfg.profiles_dir, "u1_mail_com"), exist_ok=True)
+        self.app.settings.update_account("u1@mail.com", profile="u1_mail_com")
 
     def tearDown(self):
-        A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, A.find_agy, clk, q, sh = self.orig
-        A.quota_clock.clear(); A.quota_clock.update(clk)
-        A.quota.clear(); A.quota.update(q)
-        A.shared.clear(); A.shared.update(sh)
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_updates_done_and_total(self):
-        A.find_agy = lambda: "agy"
-        A.signed_in_email = lambda: "u2@mail.com"
-        A.fetch_quota = lambda prof=None: {"groups": [], "fetched": 1, "error": None}
-        A.refresh_quotas()
-        self.assertEqual(A.quota_clock["total"], 2)
-        self.assertEqual(A.quota_clock["done"], 2)
-        self.assertEqual(set(A.quota.keys()), {"u1@mail.com", "u2@mail.com"})
-        self.assertTrue(os.path.exists(A.QUOTA_CACHE))
+        self.app.agy.find_agy = lambda: "agy"
+        self.app.agy.signed_in_email = lambda prof=None: "u2@mail.com"
+        self.app.agy.fetch_quota = lambda prof=None: {"groups": [], "fetched": 1, "error": None}
+        self.app.quota.refresh_all()
+        self.assertEqual(self.app.quota.clock["total"], 2)
+        self.assertEqual(self.app.quota.clock["done"], 2)
+        self.assertEqual(set(self.app.quota.quota.keys()), {"u1@mail.com", "u2@mail.com"})
+        self.assertTrue(os.path.exists(self.cfg.quota_cache_path))
 
     def test_app_metrics(self):
-        m = A.app_metrics()
+        m = SystemMetrics(self.cfg.db_path).collect()
         if os.name == "nt":
             self.assertIsNotNone(m)
             self.assertGreater(m["ram_mb"], 0)
@@ -125,47 +165,49 @@ class RefreshQuotasProgress(unittest.TestCase):
 
     def test_ensure_icon(self):
         p = os.path.join(self.tmp, "app.ico")
-        A.ensure_icon(p)
+        ensure_icon(p)
         with open(p, "rb") as f:
             data = f.read()
         self.assertTrue(data.startswith(b"\x00\x00\x01\x00"))
         self.assertIn(b"\x89PNG\r\n\x1a\n", data)
 
     def test_profile_env_isolation(self):
-        env_p = A._profile_env("C:/tmp/prof1")
+        env_p = AgyClient.profile_env("C:/tmp/prof1")
         self.assertEqual(env_p["USERPROFILE"], "C:/tmp/prof1")
         self.assertEqual(env_p["HOME"], "C:/tmp/prof1")
         self.assertEqual(env_p["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"], "1")
-        env_d = A._profile_env(None)
+        env_d = AgyClient.profile_env(None)
         self.assertEqual(env_d.get("USERPROFILE"), os.environ.get("USERPROFILE"))
 
 
 class AppSettingsAndRelease(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.orig = (A.SETTINGS, A.DATA)
-        A.SETTINGS = os.path.join(self.tmp, "settings.json")
-        A.DATA = self.tmp
+        self.cfg = _make_config(self.tmp)
+        self.logger = ErrorLogger(self.cfg.log_dir, self.cfg.app_log_path)
+        self.store = SettingsStore(self.cfg, self.logger)
 
     def tearDown(self):
-        A.SETTINGS, A.DATA = self.orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_save_app_settings_and_hidden_accounts(self):
-        A.update_account("h1@mail.com", alias="An1", hidden=True)
-        A.update_account("v1@mail.com", alias="Hien1", hidden=False)
-        self.assertEqual(A.hidden_accounts(), [{"email": "h1@mail.com", "alias": "An1"}])
-        self.assertEqual(A.app_prefs()["ui_view"], "classic")
+        self.store.update_account("h1@mail.com", alias="An1", hidden=True)
+        self.store.update_account("v1@mail.com", alias="Hien1", hidden=False)
+        self.assertEqual(self.store.hidden_accounts(), [{"email": "h1@mail.com", "alias": "An1"}])
+        self.assertEqual(self.store.app_prefs()["ui_view"], "classic")
 
-        p = A.save_app_settings({"close_to_tray": False, "notify_threshold": 10, "refresh_minutes": 15, "ui_view": "focus"})
+        p = self.store.save_app_settings(
+            {"close_to_tray": False, "notify_threshold": 10, "refresh_minutes": 15, "ui_view": "focus"}
+        )
         self.assertFalse(p["close_to_tray"])
         self.assertEqual(p["notify_threshold"], 10)
         self.assertEqual(p["refresh_minutes"], 15)
         self.assertEqual(p["ui_view"], "focus")
 
         with self.assertRaises(ValueError):
-            A.save_app_settings({"notify_threshold": 99})
+            self.store.save_app_settings({"notify_threshold": 99})
         with self.assertRaises(ValueError):
-            A.save_app_settings({"ui_view": "grid"})
+            self.store.save_app_settings({"ui_view": "grid"})
 
     def test_build_release_zip_excludes_data(self):
         zp = build_release.build_zip(self.tmp)
@@ -173,12 +215,10 @@ class AppSettingsAndRelease(unittest.TestCase):
         with zipfile.ZipFile(zp) as zf:
             names = set(zf.namelist())
             exe_hdr = zf.read("AgyQuota.exe")[:2]
-        self.assertEqual(names, {
-            "AgyQuota.exe", "README.md", "app/agyquota.py", "app/web/index.html",
-            "app/webview2/Microsoft.Web.WebView2.Core.dll",
-            "app/webview2/Microsoft.Web.WebView2.WinForms.dll",
-            "app/webview2/WebView2Loader.dll",
-        })
+        expected = {p.replace("\\", "/") for p in build_release.release_files()}
+        self.assertEqual(names, expected)
+        self.assertIn("app/core/__init__.py", names)
+        self.assertIn("app/core/config.py", names)
         self.assertEqual(exe_hdr, b"MZ")
         self.assertFalse(any(n.startswith(("data/", "log/")) for n in names))
 
@@ -263,67 +303,63 @@ class AppSettingsAndRelease(unittest.TestCase):
 class ErrorLogging(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.orig = (A.LOG_DIR, A.APP_LOG)
-        A.LOG_DIR = os.path.join(self.tmp, "log")
-        A.APP_LOG = os.path.join(A.LOG_DIR, "error.txt")
+        self.log_dir = os.path.join(self.tmp, "log")
+        self.app_log = os.path.join(self.log_dir, "error.txt")
+        self.logger = ErrorLogger(self.log_dir, self.app_log)
 
     def tearDown(self):
-        A.LOG_DIR, A.APP_LOG = self.orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_log_path_and_traceback(self):
-        self.assertEqual(os.path.basename(self.orig[0]), "log")
-        self.assertEqual(os.path.basename(self.orig[1]), "error.txt")
         try:
             1 / 0
         except ZeroDivisionError as e:
-            written = A.log_error("chia cho 0", exc=e)
-        self.assertEqual(written, A.APP_LOG)
-        with open(A.APP_LOG, encoding="utf-8") as f:
+            written = self.logger.write("chia cho 0", exc=e)
+        self.assertEqual(written, self.app_log)
+        with open(self.app_log, encoding="utf-8") as f:
             txt = f.read()
         self.assertRegex(txt, r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[app\] chia cho 0\n")
         self.assertIn("ZeroDivisionError: division by zero", txt)
 
     def test_log_rotation(self):
-        os.makedirs(A.LOG_DIR, exist_ok=True)
-        with open(A.APP_LOG, "w", encoding="utf-8") as f:
+        os.makedirs(self.log_dir, exist_ok=True)
+        with open(self.app_log, "w", encoding="utf-8") as f:
             f.write(("x" * 99 + "\n") * 5500)
-        self.assertGreater(os.path.getsize(A.APP_LOG), 524288)
-        A.log_error("sau xoay vong")
-        self.assertLessEqual(os.path.getsize(A.APP_LOG), 300000)
-        with open(A.APP_LOG, encoding="utf-8") as f:
+        self.assertGreater(os.path.getsize(self.app_log), 524288)
+        self.logger.write("sau xoay vong")
+        self.assertLessEqual(os.path.getsize(self.app_log), 300000)
+        with open(self.app_log, encoding="utf-8") as f:
             self.assertIn("sau xoay vong", f.read())
 
 
 class TokenModeAndUnassigned(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.orig = (A.DB, A.SETTINGS, A.PROFILES, A.find_agy, dict(A.quota))
-        A.DB = os.path.join(self.tmp, "usage.db")
-        A.SETTINGS = os.path.join(self.tmp, "settings.json")
-        A.PROFILES = os.path.join(self.tmp, "profiles")
-        os.makedirs(A.PROFILES, exist_ok=True)
-        A.quota.clear()
+        self.cfg = _make_config(self.tmp)
+        os.makedirs(self.cfg.profiles_dir, exist_ok=True)
+        self.app = A.AgyQuotaApp(self.cfg)
 
     def tearDown(self):
-        A.DB, A.SETTINGS, A.PROFILES, A.find_agy, q = self.orig
-        A.quota.clear()
-        A.quota.update(q)
         shutil.rmtree(self.tmp, ignore_errors=True)
 
     def test_accounts_excludes_empty_email_and_includes_week(self):
         now = int(time.time())
-        c = A.db()
+        c = self.app.db.connect()
         try:
-            c.executescript(A.SCHEMA)
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("c1", 0, now, "antigravity", "m1", 10, 20, 5, 15, ""))
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("c2", 0, now - 86400 * 2, "antigravity", "m1", 100, 200, 50, 150, "u@x.com"))
+            c.executescript(SCHEMA)
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("c1", 0, now, "antigravity", "m1", 10, 20, 5, 15, ""),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("c2", 0, now - 86400 * 2, "antigravity", "m1", 100, 200, 50, 150, "u@x.com"),
+            )
             c.commit()
         finally:
             c.close()
 
-        res = A.accounts(0)
+        res = self.app.db.accounts(0, self.app.settings.load()["accounts"], self.app.quota.quota, self.app.quota.shared["email"])
         self.assertEqual([a["email"] for a in res], ["u@x.com"])
         self.assertEqual(res[0]["today"]["requests"], 0)
         self.assertEqual(res[0]["week"]["requests"], 1)
@@ -331,114 +367,114 @@ class TokenModeAndUnassigned(unittest.TestCase):
         self.assertEqual(res[0]["week"]["output"], 200)
 
     def test_start_login_without_agy_raises_and_cleans_up(self):
-        A.find_agy = lambda: None
+        self.app.agy.find_agy = lambda: None
         with self.assertRaises(FileNotFoundError):
-            A.start_login("browser")
-        self.assertEqual(os.listdir(A.PROFILES), [])
+            self.app.logins.start("browser")
+        self.assertEqual(os.listdir(self.cfg.profiles_dir), [])
 
     def test_estimate_5h_modes(self):
         now = int(time.time())
-        c = A.db()
+        c = self.app.db.connect()
         try:
-            c.executescript(A.SCHEMA)
-            # 1) idle 5h (no recent gen, no exhaust) -> remain 100, calibrated False
-            est_idle = A.estimate_5h(c, "idle@x.com", now, None)
+            c.executescript(SCHEMA)
+            est_idle = self.app.db.estimate_5h(c, "idle@x.com", now, None)
             self.assertEqual(est_idle["remain"], 100)
             self.assertFalse(est_idle["calibrated"])
             self.assertEqual(est_idle["tokens"], 0)
 
-            # 2) active 5h uncalibrated -> remain None, tokens > 0
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("c1", 0, now - 600, "antigravity", "m1", 100, 150, 0, 50, "uncal@x.com"))
-            est_uncal = A.estimate_5h(c, "uncal@x.com", now, None)
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("c1", 0, now - 600, "antigravity", "m1", 100, 150, 0, 50, "uncal@x.com"),
+            )
+            est_uncal = self.app.db.estimate_5h(c, "uncal@x.com", now, None)
             self.assertIsNone(est_uncal["remain"])
             self.assertEqual(est_uncal["tokens"], 300)
             self.assertEqual(est_uncal["requests"], 1)
             self.assertFalse(est_uncal["calibrated"])
 
-            # 3) calibrated from past exhaust (1000 tokens before past exhaust, 400 tokens in current 5h -> remain 60)
             past_ex = now - 10 * 3600
-            c.execute("INSERT INTO exhaust(ts,email,reset,file) VALUES(?,?,?,?)",
-                      (past_ex, "cal@x.com", past_ex + 3600, "f1.log"))
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("c2", 0, past_ex - 1000, "antigravity", "m1", 500, 500, 0, 0, "cal@x.com"))
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("c3", 0, now - 300, "antigravity", "m1", 200, 200, 0, 0, "cal@x.com"))
+            c.execute("INSERT INTO exhaust(ts,email,reset,file) VALUES(?,?,?,?)", (past_ex, "cal@x.com", past_ex + 3600, "f1.log"))
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("c2", 0, past_ex - 1000, "antigravity", "m1", 500, 500, 0, 0, "cal@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("c3", 0, now - 300, "antigravity", "m1", 200, 200, 0, 0, "cal@x.com"),
+            )
             c.commit()
 
-            est_cal = A.estimate_5h(c, "cal@x.com", now, None)
+            est_cal = self.app.db.estimate_5h(c, "cal@x.com", now, None)
             self.assertTrue(est_cal["calibrated"])
             self.assertEqual(est_cal["cap"], 1000)
             self.assertEqual(est_cal["remain"], 60)
 
-            # 4) active exhausted_until > now -> remain 0
-            est_ex = A.estimate_5h(c, "cal@x.com", now, now + 1800)
+            est_ex = self.app.db.estimate_5h(c, "cal@x.com", now, now + 1800)
             self.assertEqual(est_ex["remain"], 0)
             self.assertEqual(est_ex["reset"], now + 1800)
         finally:
             c.close()
 
     def test_refresh_quotas_without_agy_skips_fetch(self):
-        orig_fetch, orig_shared = A.fetch_quota, A.shared.get("email")
-        try:
-            A.find_agy = lambda: None
-            A.shared["email"] = "old@x.com"
-            A.fetch_quota = lambda prof=None: (_ for _ in ()).throw(AssertionError("fetch_quota should not be called"))
-            A.refresh_quotas()
-            self.assertIsNone(A.shared["email"])
-            self.assertEqual(A.quota_clock["total"], 0)
-            self.assertEqual(A.quota_clock["done"], 0)
-        finally:
-            A.fetch_quota = orig_fetch
-            A.shared["email"] = orig_shared
+        self.app.agy.find_agy = lambda: None
+        self.app.quota.shared["email"] = "old@x.com"
+        self.app.agy.fetch_quota = lambda prof=None: (_ for _ in ()).throw(AssertionError("fetch_quota should not be called"))
+        self.app.quota.refresh_all()
+        self.assertIsNone(self.app.quota.shared["email"])
+        self.assertEqual(self.app.quota.clock["total"], 0)
+        self.assertEqual(self.app.quota.clock["done"], 0)
 
     def test_get_agy_install_reflects_find_agy(self):
-        A.find_agy = lambda: None
-        st = A.get_agy_install()
+        self.app.agy.find_agy = lambda: None
+        st = self.app.installer.get_status()
         self.assertFalse(st["agy_ok"])
         self.assertIn("step", st)
         self.assertIn("detail", st)
-        A.find_agy = lambda: "C:/agy/agy.exe"
-        self.assertTrue(A.get_agy_install()["agy_ok"])
+        self.app.agy.find_agy = lambda: "C:/agy/agy.exe"
+        self.assertTrue(self.app.installer.get_status()["agy_ok"])
 
     def test_estimate_5h_model_group_and_median_cap(self):
         now = int(time.time())
-        c = A.db()
+        c = self.app.db.connect()
         try:
-            c.executescript(A.SCHEMA)
-            # 3 past exhausts for Gemini with 5h totals 500, 1000, 9000 -> median = 1000
+            c.executescript(SCHEMA)
             for i, tot in enumerate((500, 1000, 9000)):
                 ex_ts = now - (10 + i * 10) * 3600
-                c.execute("INSERT INTO exhaust(ts,email,reset,file) VALUES(?,?,?,?)",
-                          (ex_ts, "med@x.com", ex_ts + 3600, f"f{i}.log"))
-                c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                          (f"cg{i}", 0, ex_ts - 600, "antigravity", "gemini-4-neon", tot, 0, 0, 0, "med@x.com"))
-                # non-Gemini noise in the same window should be ignored
-                c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                          (f"cc{i}", 0, ex_ts - 500, "antigravity", "claude-sonnet", 4000, 0, 0, 0, "med@x.com"))
-            # current 5h: 300 Gemini + 5000 Claude -> Gemini group uses 300/1000 => 70%
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("now_g", 0, now - 300, "antigravity", "gemini-4-neon", 300, 0, 0, 0, "med@x.com"))
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("now_c", 0, now - 200, "antigravity", "claude-sonnet", 5000, 0, 0, 0, "med@x.com"))
-            # non-Gemini-only account falls back to group "all"
-            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
-                      ("only_c", 0, now - 200, "antigravity", "claude-sonnet", 250, 0, 0, 0, "claudeonly@x.com"))
+                c.execute("INSERT INTO exhaust(ts,email,reset,file) VALUES(?,?,?,?)", (ex_ts, "med@x.com", ex_ts + 3600, f"f{i}.log"))
+                c.execute(
+                    "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (f"cg{i}", 0, ex_ts - 600, "antigravity", "gemini-4-neon", tot, 0, 0, 0, "med@x.com"),
+                )
+                c.execute(
+                    "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                    (f"cc{i}", 0, ex_ts - 500, "antigravity", "claude-sonnet", 4000, 0, 0, 0, "med@x.com"),
+                )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("now_g", 0, now - 300, "antigravity", "gemini-4-neon", 300, 0, 0, 0, "med@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("now_c", 0, now - 200, "antigravity", "claude-sonnet", 5000, 0, 0, 0, "med@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                ("only_c", 0, now - 200, "antigravity", "claude-sonnet", 250, 0, 0, 0, "claudeonly@x.com"),
+            )
             c.commit()
 
-            est_gem = A.estimate_5h(c, "med@x.com", now, None)
+            est_gem = self.app.db.estimate_5h(c, "med@x.com", now, None)
             self.assertEqual(est_gem["group"], "gemini")
             self.assertEqual(est_gem["cap"], 1000)
             self.assertEqual(est_gem["tokens"], 300)
             self.assertEqual(est_gem["remain"], 70)
 
-            est_all = A.estimate_5h(c, "claudeonly@x.com", now, None)
+            est_all = self.app.db.estimate_5h(c, "claudeonly@x.com", now, None)
             self.assertEqual(est_all["group"], "all")
             self.assertEqual(est_all["tokens"], 250)
             self.assertIsNone(est_all["remain"])
         finally:
             c.close()
-
 
     def test_close_windows_closes_hwnd_and_terminates_view_proc(self):
         class DummyProc:
@@ -449,33 +485,336 @@ class TokenModeAndUnassigned(unittest.TestCase):
                 return None
 
             def wait(self, timeout=None):
-                raise A.subprocess.TimeoutExpired("dummy", timeout)
+                raise subprocess.TimeoutExpired("dummy", timeout)
 
             def terminate(self):
                 self.terminated = True
 
-        orig_proc = A.state.get("view_proc")
-        orig_find = A._find_windows
         proc = DummyProc()
-        try:
-            A.state["view_proc"] = proc
-            A._find_windows = lambda: []
-            A.close_windows()
-            self.assertTrue(proc.terminated)
-            self.assertIsNone(A.state["view_proc"])
-        finally:
-            A.state["view_proc"] = orig_proc
-            A._find_windows = orig_find
-
+        self.app.windows.view_proc = proc
+        self.app.windows.find_windows = lambda: []
+        self.app.windows.close_all()
+        self.assertTrue(proc.terminated)
+        self.assertIsNone(self.app.windows.view_proc)
 
     def test_hidden_startupinfo(self):
-        si = A._hidden_startupinfo()
+        si = hidden_startupinfo()
         if os.name == "nt":
             self.assertIsNotNone(si)
-            self.assertTrue(si.dwFlags & getattr(A.subprocess, "STARTF_USESHOWWINDOW", 1))
+            self.assertTrue(si.dwFlags & getattr(subprocess, "STARTF_USESHOWWINDOW", 1))
             self.assertEqual(si.wShowWindow, 0)
         else:
             self.assertIsNone(si)
+
+
+class TestUpdateMechanism(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.cfg = _make_config(self.tmp)
+        self.logger = ErrorLogger(self.cfg.log_dir, self.cfg.app_log_path)
+        self.settings = SettingsStore(self.cfg, self.logger)
+        self.notifies = []
+        self.updater = UpdateService(
+            self.cfg,
+            self.settings,
+            self.logger,
+            on_notify=lambda t, b: self.notifies.append((t, b)),
+        )
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_is_newer_version(self):
+        self.assertTrue(is_newer_version("v1.2.1", "1.2.0"))
+        self.assertTrue(is_newer_version("2.0.0", "1.9.9"))
+        self.assertFalse(is_newer_version("1.2.0", "1.2.0"))
+        self.assertFalse(is_newer_version("v1.1.9", "1.2.0"))
+        self.assertFalse(is_newer_version("bad-ver", "1.2.0"))
+
+    def test_auto_update_setting_persists(self):
+        self.assertFalse(self.settings.app_prefs()["auto_update"])
+        p = self.settings.save_app_settings({"auto_update": True})
+        self.assertTrue(p["auto_update"])
+        self.assertTrue(self.settings.app_prefs()["auto_update"])
+
+    def test_check_update_available_and_up_to_date(self):
+        payload_new = json.dumps({
+            "tag_name": "v9.9.9",
+            "html_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/tag/v9.9.9",
+            "body": "Release notes",
+            "assets": [{
+                "name": "AgyQuota-v9.9.9-win.zip",
+                "browser_download_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/AgyQuota-v9.9.9-win.zip",
+            }],
+        }).encode("utf-8")
+
+        class _Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch.object(urllib.request, "urlopen", return_value=_Resp(payload_new)):
+            st = self.updater.check(manual=True)
+        self.assertTrue(st["available"])
+        self.assertEqual(st["state"], "available")
+        self.assertEqual(st["latest"], "9.9.9")
+        self.assertTrue(st["can_apply"])
+        self.assertEqual(len(self.notifies), 1)
+
+        payload_same = json.dumps({
+            "tag_name": f"v{A.APP_VERSION}",
+            "html_url": UPDATE_RELEASES_URL,
+            "assets": [],
+        }).encode("utf-8")
+        with mock.patch.object(urllib.request, "urlopen", return_value=_Resp(payload_same)):
+            st2 = self.updater.check(manual=True)
+        self.assertFalse(st2["available"])
+        self.assertEqual(st2["state"], "up_to_date")
+        self.assertFalse(st2["can_apply"])
+
+    def test_check_update_auto_triggers_start_update(self):
+        self.settings.save_app_settings({"auto_update": True})
+        payload = json.dumps({
+            "tag_name": "v9.9.9",
+            "html_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/tag/v9.9.9",
+            "assets": [{
+                "name": "AgyQuota-v9.9.9-win.zip",
+                "browser_download_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/AgyQuota-v9.9.9-win.zip",
+            }],
+        }).encode("utf-8")
+
+        class _Resp(io.BytesIO):
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch.object(urllib.request, "urlopen", return_value=_Resp(payload)), \
+             mock.patch.object(self.updater, "start") as m_start:
+            self.updater.check(manual=False)
+        m_start.assert_called_once()
+
+    def test_extract_and_apply_preserves_data_and_blocks_zip_slip(self):
+        root_dir = os.path.join(self.tmp, "root")
+        os.makedirs(os.path.join(root_dir, "data"), exist_ok=True)
+        os.makedirs(os.path.join(root_dir, "app"), exist_ok=True)
+        with open(os.path.join(root_dir, "data", "settings.json"), "w", encoding="utf-8") as f:
+            f.write('{"keep": true}')
+        with open(os.path.join(root_dir, "app", "agyquota.py"), "w", encoding="utf-8") as f:
+            f.write("# old")
+
+        good_zip = os.path.join(self.tmp, "good.zip")
+        with zipfile.ZipFile(good_zip, "w") as zf:
+            zf.writestr("app/agyquota.py", "# new")
+            zf.writestr("app/web/index.html", "<h1>new</h1>")
+            zf.writestr("data/settings.json", '{"keep": false}')
+
+        stage = os.path.join(self.tmp, "stage")
+        extract_update_zip(good_zip, stage)
+        self.assertFalse(os.path.exists(os.path.join(stage, "data", "settings.json")))
+        apply_staged_files(stage, root_dir, retries=2, delay=0.01)
+        with open(os.path.join(root_dir, "data", "settings.json"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), '{"keep": true}')
+        with open(os.path.join(root_dir, "app", "agyquota.py"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# new")
+        with open(os.path.join(root_dir, "app", "web", "index.html"), encoding="utf-8") as f:
+            self.assertEqual(f.read(), "<h1>new</h1>")
+
+        bad_zip = os.path.join(self.tmp, "bad.zip")
+        with zipfile.ZipFile(bad_zip, "w") as zf:
+            zf.writestr("../escape.txt", "pwn")
+        with self.assertRaises(ValueError):
+            extract_update_zip(bad_zip, os.path.join(self.tmp, "bad_stage"))
+
+    def test_load_pending_update_error(self):
+        os.makedirs(self.cfg.data_dir, exist_ok=True)
+        err_path = os.path.join(self.cfg.data_dir, "update_error.json")
+        with open(err_path, "w", encoding="utf-8") as f:
+            json.dump({"error": "Không thể cập nhật AgyQuota.exe", "version": "9.9.9"}, f)
+        msg = self.updater.load_pending_error()
+        self.assertEqual(msg, "Không thể cập nhật AgyQuota.exe")
+        self.assertFalse(os.path.exists(err_path))
+        st = self.updater.get_status()
+        self.assertEqual(st["state"], "error")
+        self.assertEqual(st["error"], "Không thể cập nhật AgyQuota.exe")
+        self.assertEqual(st["latest"], "9.9.9")
+
+    def test_run_update_failure_sets_error_and_notifies(self):
+        self.updater.state.update({
+            "state": "downloading",
+            "latest": "9.9.9",
+            "available": True,
+            "asset_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/AgyQuota-v9.9.9-win.zip",
+        })
+        with mock.patch.object(urllib.request, "urlopen", side_effect=OSError("network down")):
+            self.updater._run()
+        st = self.updater.get_status()
+        self.assertEqual(st["state"], "error")
+        self.assertIn("network down", st["error"])
+        self.assertTrue(st["available"])
+        self.assertEqual(len(self.notifies), 1)
+        self.assertEqual(self.notifies[0][0], "Cập nhật thất bại")
+
+    def test_launch_update_helper_hides_console_window(self):
+        stage = os.path.join(self.tmp, "stage")
+        os.makedirs(stage, exist_ok=True)
+        with mock.patch.object(subprocess, "Popen") as m_popen:
+            self.updater.spawn_updater_and_exit(stage, self.tmp, target_ver="1.3.1")
+        m_popen.assert_called_once()
+        kw = m_popen.call_args.kwargs
+        self.assertEqual(kw["stdin"], subprocess.DEVNULL)
+        self.assertEqual(kw["creationflags"], NO_WINDOW)
+        detached = getattr(subprocess, "DETACHED_PROCESS", 0)
+        if detached:
+            self.assertFalse(kw["creationflags"] & detached)
+        if sys.platform == "win32":
+            self.assertIsNotNone(kw["startupinfo"])
+        with open(os.path.join(self.tmp, "apply_update.py"), encoding="utf-8") as f:
+            helper_src = f.read()
+        self.assertNotIn("DETACHED_PROCESS", helper_src)
+
+    def test_clear_data_preserves_settings_and_profiles(self):
+        app = A.AgyQuotaApp(self.cfg)
+        c = app.db.connect()
+        try:
+            c.executescript(SCHEMA)
+            c.execute("INSERT OR REPLACE INTO files VALUES('f1', 1.0, 10)")
+            c.execute("INSERT OR REPLACE INTO gen VALUES('c1',0,100,'m1','IDE',1,2,0,0,0,0,'u@x.com')")
+            c.commit()
+        finally:
+            c.close()
+        os.makedirs(self.cfg.data_dir, exist_ok=True)
+        with open(self.cfg.settings_path, "w", encoding="utf-8") as f:
+            json.dump({"accounts": {"u@x.com": {"profile": "p1"}}}, f)
+        prof = os.path.join(self.cfg.profiles_dir, "p1")
+        os.makedirs(prof, exist_ok=True)
+        tok = os.path.join(prof, "token.json")
+        plog = os.path.join(prof, "agy.log")
+        dlog = os.path.join(self.cfg.data_dir, "agy.log")
+        for p in (tok, plog, dlog, self.cfg.quota_cache_path, self.cfg.app_log_path):
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("x")
+        app.quota.quota["u@x.com"] = {"groups": []}
+        app.quota.shared["email"] = "u@x.com"
+        app.scanner.rescan_event.clear()
+        app.quota.now_event.clear()
+
+        res = app.clear_data()
+        self.assertEqual(res, {"ok": True})
+        c = app.db.connect()
+        try:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM gen").fetchone()[0], 0)
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)
+        finally:
+            c.close()
+        self.assertEqual(app.quota.quota, {})
+        self.assertIsNone(app.quota.shared["email"])
+        self.assertFalse(os.path.exists(self.cfg.quota_cache_path))
+        self.assertFalse(os.path.exists(dlog))
+        self.assertFalse(os.path.exists(plog))
+        self.assertFalse(os.path.exists(self.cfg.app_log_path))
+        self.assertTrue(os.path.exists(self.cfg.settings_path))
+        self.assertTrue(os.path.exists(tok))
+        self.assertTrue(app.scanner.rescan_event.is_set())
+        self.assertTrue(app.quota.now_event.is_set())
+
+    def test_run_hidden_captures_output_and_timeout(self):
+        runner = HiddenProcessRunner()
+        try:
+            res = runner.run(
+                [sys.executable, "-c", "import sys; print('ok'); print('err', file=sys.stderr)"],
+                timeout=10,
+            )
+            self.assertEqual(res.returncode, 0)
+            self.assertIn("ok", res.stdout)
+            self.assertIn("err", res.stderr)
+            with self.assertRaises(subprocess.TimeoutExpired):
+                runner.run([sys.executable, "-c", "import time; time.sleep(5)"], timeout=0.2)
+        finally:
+            runner.close_desktop()
+
+    def test_run_agy_uses_profile_or_data_cwd(self):
+        runner = HiddenProcessRunner()
+        agy = AgyClient(self.cfg, runner)
+        prof = os.path.join(self.tmp, "p_cwd")
+        with mock.patch.object(agy, "find_agy", return_value="agy.exe"), \
+             mock.patch.object(runner, "run") as m_run:
+            agy.run(["usage", "--json"], profile=prof, timeout=15)
+            self.assertEqual(m_run.call_args.kwargs["cwd"], prof)
+            self.assertTrue(os.path.isdir(prof))
+            self.assertTrue(os.path.exists(os.path.join(prof, ".gemini", "antigravity-cli", "last_check.timestamp")))
+            agy.run(["login", "--status"], profile=None, timeout=15)
+            self.assertEqual(m_run.call_args.kwargs["cwd"], self.cfg.data_dir)
+            self.assertTrue(os.path.isdir(self.cfg.data_dir))
+
+    def test_run_hidden_concurrent_threads(self):
+        import concurrent.futures
+
+        runner = HiddenProcessRunner()
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as pool:
+                futs = [
+                    pool.submit(runner.run, [sys.executable, "-c", f"print('t{i}')"], timeout=10)
+                    for i in range(6)
+                ]
+                results = [f.result() for f in futs]
+            for i, res in enumerate(results):
+                self.assertEqual(res.returncode, 0)
+                self.assertIn(f"t{i}", res.stdout)
+        finally:
+            runner.close_desktop()
+
+    def test_scan_once_progressive_batches_bind_early(self):
+        import sqlite3
+        import core.storage as storage_mod
+
+        gem = os.path.join(self.tmp, "gemini")
+        log_dir = os.path.join(gem, "antigravity", "log")
+        conv_dir = os.path.join(gem, "antigravity", "conversations")
+        os.makedirs(log_dir, exist_ok=True)
+        os.makedirs(conv_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "cli-20261215_000000.log"), "w", encoding="utf-8") as f:
+            f.write("I1215 10:00:00.000000 1 server_oauth.go:314] applyAuthResult: email=b@x.com, authMethod=consumer, quotaProject=\n")
+        for i in range(5):
+            dbp = os.path.join(conv_dir, f"conv-{i}.db")
+            sc = sqlite3.connect(dbp)
+            sc.execute("CREATE TABLE steps (idx INT, metadata BLOB)")
+            sc.execute("CREATE TABLE gen_metadata (idx INT, data BLOB)")
+            sc.execute("INSERT INTO gen_metadata VALUES (0, X'')")
+            sc.commit()
+            sc.close()
+
+        db = UsageDatabase(self.cfg.db_path, gem, os.path.join(self.tmp, "missing.json"))
+        db.init_schema()
+        scanner = LogScanner(db, self.logger)
+        seen_last_scan = []
+        orig_sleep = storage_mod.time.sleep
+
+        def _spy_sleep(sec):
+            seen_last_scan.append(scanner.get_status()["last_scan"])
+            orig_sleep(0)
+
+        with mock.patch.object(storage_mod, "FIRST_SCAN_BATCH", 2), \
+             mock.patch.object(storage_mod, "NEXT_SCAN_BATCH", 2), \
+             mock.patch.object(storage_mod.time, "sleep", side_effect=_spy_sleep):
+            scanner.scan_once()
+
+        self.assertGreaterEqual(len(seen_last_scan), 2)
+        self.assertTrue(all(ts > 0 for ts in seen_last_scan))
+        st = scanner.get_status()
+        self.assertFalse(st["scanning"])
+        self.assertEqual(st["done"], 6)
+        self.assertEqual(st["total"], 6)
+        c = db.connect()
+        try:
+            accts = {r[0] for r in c.execute("SELECT acct FROM gen")}
+        finally:
+            c.close()
+        self.assertEqual(accts, {"b@x.com"})
 
 
 if __name__ == "__main__":

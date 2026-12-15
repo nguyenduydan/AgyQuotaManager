@@ -1,0 +1,549 @@
+"""Lưu trữ SQLite, phân tích protobuf/log Antigravity và quét nền."""
+import csv
+from datetime import datetime
+import glob
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import threading
+import time
+from typing import Any, Callable, Optional
+
+from core.config import ErrorLogger, SCHEMA_VERSION, SOURCE_LABEL, DEFAULT_ACCOUNT
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT);
+CREATE TABLE IF NOT EXISTS gen(conv TEXT, idx INT, ts INT, model TEXT, source TEXT,
+  inp INT, out INT, cw INT, cr INT, ctx INT, ctxmax INT, acct TEXT, PRIMARY KEY(conv, idx)) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS gen_ts ON gen(ts);
+CREATE INDEX IF NOT EXISTS gen_acct ON gen(acct, ts);
+CREATE TABLE IF NOT EXISTS auth(ts INT, email TEXT, src TEXT, file TEXT);
+CREATE INDEX IF NOT EXISTS auth_ts ON auth(src, ts);
+CREATE TABLE IF NOT EXISTS convacct(conv TEXT, ts INT, email TEXT, file TEXT);
+CREATE INDEX IF NOT EXISTS convacct_i ON convacct(conv, ts);
+CREATE TABLE IF NOT EXISTS exhaust(ts INT, email TEXT, reset INT, file TEXT);
+"""
+
+ACCT_EXPR = """COALESCE(
+  (SELECT email FROM convacct a WHERE a.conv=gen.conv AND a.ts<=gen.ts ORDER BY a.ts DESC LIMIT 1),
+  (SELECT email FROM convacct a WHERE a.conv=gen.conv ORDER BY a.ts LIMIT 1),
+  (SELECT email FROM auth WHERE gen.source='IDE' AND src='ide' AND ts<=gen.ts ORDER BY ts DESC LIMIT 1),
+  (SELECT email FROM auth WHERE src='cli' AND ts<=gen.ts ORDER BY ts DESC LIMIT 1), '')"""
+
+TOTALS_SQL = (
+    "SELECT COUNT(*), COALESCE(SUM(inp),0), COALESCE(SUM(out),0), COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), "
+    "MAX(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?"
+)
+TOTAL_KEYS = ("requests", "input", "output", "cache_write", "cache_read", "last")
+WIN_5H = 5 * 3600
+FIRST_SCAN_BATCH = 40
+NEXT_SCAN_BATCH = 120
+
+_LINE_RE = re.compile(r"^[IWEF](\d\d)(\d\d) (\d\d):(\d\d):(\d\d)")
+_AUTH_RE = re.compile(r"applyAuthResult: email=([^,\s]+)")
+_CONV_RE = re.compile(r"(?:Created conversation|Streaming conversation|found conversation) ([0-9a-f-]{36})")
+_EXH_RE = re.compile(r"Individual quota reached.*?Resets in ((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)\.")
+
+
+def _varint(b: bytes, i: int) -> tuple[int, int]:
+    r = s = 0
+    while True:
+        x = b[i]
+        i += 1
+        r |= (x & 0x7F) << s
+        s += 7
+        if x < 0x80:
+            return r, i
+
+
+def parse_protobuf_fields(b: bytes) -> dict[int, list[Any]]:
+    """Giải mã các trường cấp trên cùng của protobuf: {số: [giá trị]}."""
+    out: dict[int, list[Any]] = {}
+    i, n = 0, len(b)
+    try:
+        while i < n:
+            k, i = _varint(b, i)
+            f, w = k >> 3, k & 7
+            if w == 0:
+                v, i = _varint(b, i)
+            elif w == 2:
+                length, i = _varint(b, i)
+                v = b[i:i + length]
+                i += length
+            elif w == 1:
+                v = b[i:i + 8]
+                i += 8
+            elif w == 5:
+                v = b[i:i + 4]
+                i += 4
+            else:
+                break
+            out.setdefault(f, []).append(v)
+    except IndexError:
+        pass
+    return out
+
+
+def first_field(d: dict[int, list[Any]], f: int, default: Any = None) -> Any:
+    """Lấy phần tử đầu tiên của trường protobuf f."""
+    v = d.get(f)
+    return v[0] if v else default
+
+
+def parse_duration(s: str) -> int:
+    """Chuyển chuỗi thời lượng dạng '2h33m19s' thành số giây nguyên."""
+    m = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?", s)
+    return int((m and (int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + float(m[3] or 0))) or 0)
+
+
+def parse_conv_file(path: str, source: str) -> list[tuple[Any, ...]]:
+    """Đọc các lượt gọi model từ file SQLite hội thoại của Antigravity."""
+    conv = os.path.basename(path)[:-3]
+    fallback = int(os.path.getmtime(path))
+    c = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=3)
+    c.execute("PRAGMA cache_size=-256")
+    try:
+        stamps = []
+        for (md,) in c.execute("SELECT metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx"):
+            f = parse_protobuf_fields(md)
+            if 9 in f:
+                stamps.append(first_field(parse_protobuf_fields(first_field(f, 1, b"")), 1, 0) or fallback)
+        rows = []
+        nrows = c.execute("SELECT COUNT(*) FROM gen_metadata").fetchone()[0]
+        for k, (idx, data) in enumerate(c.execute("SELECT idx, data FROM gen_metadata ORDER BY idx")):
+            m = parse_protobuf_fields(first_field(parse_protobuf_fields(data), 1, b""))
+            u = parse_protobuf_fields(first_field(m, 4, b""))
+            cx = parse_protobuf_fields(first_field(parse_protobuf_fields(first_field(m, 9, b"")), 10, b""))
+            name = (first_field(m, 21, b"") or first_field(m, 19, b"")).decode("utf-8", "replace")
+            name = re.sub(r"\s*\(.*?\)\s*$", "", name) or "model-%s" % first_field(u, 1, "?")
+            ts = stamps[round(k * (len(stamps) - 1) / max(1, nrows - 1))] if stamps else fallback
+            rows.append((
+                conv, idx, ts, name, SOURCE_LABEL.get(source, source),
+                first_field(u, 2, 0), first_field(u, 3, 0), first_field(u, 4, 0), first_field(u, 5, 0),
+                first_field(cx, 1, 0), first_field(cx, 4, 0),
+            ))
+        return rows
+    finally:
+        c.close()
+
+
+def parse_log_file(path: str) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+    """Trích xuất (auth, convacct, exhaust) từ một file log phiên."""
+    fm = re.search(r"(\d{4})(\d\d)\d\d_", os.path.basename(path))
+    year, fmonth = (int(fm[1]), int(fm[2])) if fm else (datetime.fromtimestamp(os.path.getmtime(path)).year, 1)
+    src = "ide" if os.path.basename(path).startswith("acp-") else "cli"
+    auth, convs, exh, cur, pending = [], [], [], None, []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            lm = _LINE_RE.match(line)
+            if not lm:
+                continue
+            mo, d, hh, mi, ss = map(int, lm.groups())
+            try:
+                ts = int(datetime(year + (mo < fmonth), mo, d, hh, mi, ss).timestamp())
+            except ValueError:
+                continue
+            if (a := _AUTH_RE.search(line)):
+                cur = a[1].lower()
+                auth.append((ts, cur, src, path))
+                convs += [(cv, t, cur, path) for cv, t in pending]
+                pending = []
+            elif (cm := _CONV_RE.search(line)):
+                (convs.append((cm[1], ts, cur, path)) if cur else pending.append((cm[1], ts)))
+            elif cur and (em := _EXH_RE.search(line)):
+                exh.append((ts, cur, ts + parse_duration(em[1]), path))
+    return auth, convs, exh
+
+
+def range_bounds(rng: str, tz: int, now: int) -> tuple[int, int]:
+    """Tính mốc thời gian [start, end) theo khoảng lọc và múi giờ (phút)."""
+    midnight = ((now + tz * 60) // 86400) * 86400 - tz * 60
+    return {"today": midnight, "7d": now - 7 * 86400, "30d": now - 30 * 86400}.get(rng, 0), now + 1
+
+
+def median_cap(values: list[int]) -> Optional[int]:
+    """Trung vị các ngưỡng token dương (đã bỏ 0/None)."""
+    valid = sorted(v for v in values if v > 0)
+    if not valid:
+        return None
+    n = len(valid)
+    return valid[n // 2] if n % 2 else (valid[n // 2 - 1] + valid[n // 2]) // 2
+
+
+class UsageDatabase:
+    """Quản lý CSDL usage.db, ước lượng bể 5h và truy vấn thống kê."""
+
+    def __init__(self, db_path: str, gemini_dir: str, app_storage_path: str) -> None:
+        self.db_path = db_path
+        self.gemini_dir = gemini_dir
+        self.app_storage_path = app_storage_path
+        self._titles: dict[str, Any] = {"t": 0.0, "v": {}}
+
+    def connect(self) -> sqlite3.Connection:
+        """Mở kết nối SQLite với chế độ WAL."""
+        os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
+        c = sqlite3.connect(self.db_path, timeout=30)
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA cache_size=-512")
+        return c
+
+    def init_schema(self) -> None:
+        """Khởi tạo hoặc nâng cấp schema khi SCHEMA_VERSION thay đổi."""
+        c = self.connect()
+        try:
+            if c.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                for t in ("files", "gen", "auth", "convacct", "exhaust"):
+                    c.execute("DROP TABLE IF EXISTS " + t)
+                c.executescript(SCHEMA)
+                c.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
+                c.commit()
+        finally:
+            c.close()
+
+    def clear(self) -> None:
+        """Xóa toàn bộ dữ liệu cache trong CSDL và tiêu đề hội thoại."""
+        c = self.connect()
+        try:
+            with c:
+                for t in ("files", "gen", "auth", "convacct", "exhaust"):
+                    c.execute("DELETE FROM " + t)
+            c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            c.close()
+        self._titles.update(t=0.0, v={})
+
+    def titles(self) -> dict[str, str]:
+        """Đọc cache tiêu đề hội thoại từ conversation_summaries.db (TTL 60s)."""
+        if time.time() - self._titles["t"] > 60:
+            v: dict[str, str] = {}
+            for p in glob.glob(os.path.join(self.gemini_dir, "*", "conversation_summaries.db")):
+                try:
+                    c = sqlite3.connect(Path(p).as_uri() + "?mode=ro", uri=True, timeout=3)
+                    v.update({k: t for k, t in c.execute("SELECT conversation_id, title FROM conversation_summaries")})
+                    c.close()
+                except sqlite3.Error:
+                    pass
+            self._titles.update(t=time.time(), v=v)
+        return self._titles["v"]
+
+    def ide_account(self) -> Optional[str]:
+        """Đọc email tài khoản đang đăng nhập trong Antigravity IDE."""
+        try:
+            with open(self.app_storage_path, encoding="utf-8") as f:
+                v = json.load(f).get("agy.onboarding.lastLoginUsername", "")
+            return v.lower() if "@" in v else None
+        except (OSError, ValueError):
+            return None
+
+    def estimate_5h(self, conn: sqlite3.Connection, email: str, now: int, exhausted_until: Optional[int]) -> dict[str, Any]:
+        """Ước lượng phần trăm còn lại của bể 5h dựa trên lịch sử tiêu thụ và mốc exhaust."""
+        gem_sql = " AND LOWER(model) LIKE '%gemini%'"
+        reqs, tokens, oldest = conn.execute(
+            f"SELECT COUNT(*), COALESCE(SUM(inp+out+cw+cr),0), MIN(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?{gem_sql}",
+            (email, now - WIN_5H, now + 1),
+        ).fetchone()
+        grp = "gemini"
+        if reqs == 0:
+            all_reqs, all_tokens, all_oldest = conn.execute(
+                "SELECT COUNT(*), COALESCE(SUM(inp+out+cw+cr),0), MIN(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?",
+                (email, now - WIN_5H, now + 1),
+            ).fetchone()
+            if all_reqs > 0:
+                reqs, tokens, oldest, grp = all_reqs, all_tokens, all_oldest, "all"
+
+        ex_rows = [r[0] for r in conn.execute("SELECT ts FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 5", (email,))]
+        caps = [
+            conn.execute(
+                f"SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?{gem_sql if grp == 'gemini' else ''}",
+                (email, ex_ts - WIN_5H, ex_ts),
+            ).fetchone()[0]
+            for ex_ts in ex_rows
+        ]
+        cap = median_cap(caps)
+        if cap is None and grp == "gemini" and ex_rows:
+            cap = median_cap([
+                conn.execute(
+                    "SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?",
+                    (email, ex_ts - WIN_5H, ex_ts),
+                ).fetchone()[0]
+                for ex_ts in ex_rows
+            ])
+        active_ex = exhausted_until if exhausted_until and exhausted_until > now else None
+        if active_ex:
+            remain: Optional[int] = 0
+        elif cap:
+            remain = max(1, min(100, round((1 - tokens / cap) * 100)))
+        elif tokens == 0:
+            remain = 100
+        else:
+            remain = None
+        return {
+            "remain": remain,
+            "tokens": tokens,
+            "requests": reqs,
+            "cap": cap,
+            "calibrated": bool(cap),
+            "group": grp,
+            "reset": active_ex or (oldest + WIN_5H if oldest else None),
+        }
+
+    def accounts(
+        self,
+        tz: int,
+        settings_accounts: dict[str, Any],
+        quota_map: dict[str, Any],
+        shared_email: Optional[str],
+    ) -> list[dict[str, Any]]:
+        """Tổng hợp danh sách tài khoản, mức dùng hôm nay/tuần, quota và ước lượng 5h."""
+        now = int(time.time())
+        today, _ = range_bounds("today", tz, now)
+        week_start, _ = range_bounds("7d", tz, now)
+        c = self.connect()
+        try:
+            emails = {r[0] for r in c.execute("SELECT acct FROM gen GROUP BY acct UNION SELECT email FROM auth")}
+            emails |= set(settings_accounts) | set(quota_map)
+            active_emails = [e for e in emails if e and not settings_accounts.get(e, {}).get("hidden")]
+            cur = {
+                s: (c.execute("SELECT email FROM auth WHERE src=? ORDER BY ts DESC LIMIT 1", (s,)).fetchone() or [None])[0]
+                for s in ("ide", "cli")
+            }
+            res = []
+            for e in active_emails:
+                s = {**DEFAULT_ACCOUNT, **settings_accounts.get(e, {})}
+                t = dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (e, today, now + 1)).fetchone()))
+                w = dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (e, week_start, now + 1)).fetchone()))
+                last = c.execute("SELECT MAX(ts) FROM gen WHERE acct=?", (e,)).fetchone()[0]
+                ex = c.execute("SELECT ts, reset FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 1", (e,)).fetchone()
+                ex_until = ex[1] if ex and ex[1] > now else None
+                spark = [0] * 24
+                for h, n in c.execute(
+                    "SELECT (?-ts)/3600, COUNT(*) FROM gen WHERE acct=? AND ts>? GROUP BY 1",
+                    (now, e, now - 86400),
+                ):
+                    spark[23 - min(23, h)] = n
+                res.append({
+                    "email": e,
+                    "alias": s["alias"],
+                    "current": [k.upper() for k, v in cur.items() if v == e],
+                    "today": t,
+                    "week": w,
+                    "last_active": last,
+                    "quota": quota_map.get(e),
+                    "est": self.estimate_5h(c, e, now, ex_until),
+                    "logged_in": bool(s.get("profile")),
+                    "shared": shared_email == e,
+                    "exhausted_until": ex_until,
+                    "last_exhausted": ex[0] if ex else None,
+                    "spark": spark,
+                })
+            res.sort(key=lambda a: (not a["current"], -(a["last_active"] or 0)))
+            return res
+        finally:
+            c.close()
+
+    def account_detail(self, email: str, rng: str, tz: int) -> dict[str, Any]:
+        """Chi tiết chuỗi thời gian và phân bố theo model của một tài khoản."""
+        now = int(time.time())
+        a, b = range_bounds(rng, tz, now)
+        c = self.connect()
+        try:
+            out: dict[str, Any] = {"totals": dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (email, a, b)).fetchone()))}
+            first_ts = c.execute("SELECT COALESCE(MIN(ts), ?) FROM gen WHERE acct=? AND ts>=?", (now, email, a)).fetchone()[0]
+            step = 3600 if rng == "today" else 86400 if rng != "all" or now - first_ts < 120 * 86400 else 7 * 86400
+            lo = a if rng != "all" else first_ts
+            buckets = {
+                bk * step - tz * 60: [n, tok]
+                for bk, n, tok in c.execute(
+                    "SELECT (ts+?)/? AS bk, COUNT(*), SUM(inp+out+cr+cw) FROM gen WHERE acct=? AND ts>=? AND ts<? GROUP BY bk",
+                    (tz * 60, step, email, a, b),
+                )
+            }
+            series, t = [], ((lo + tz * 60) // step) * step - tz * 60
+            while t < b:
+                series.append([t] + buckets.get(t, [0, 0]))
+                t += step
+            out["series"], out["step"] = series, step
+            out["models"] = [
+                dict(zip(("model", "requests", "input", "output", "cache_write", "cache_read", "last"), r))
+                for r in c.execute(
+                    "SELECT model, COUNT(*), SUM(inp), SUM(out), SUM(cw), SUM(cr), MAX(ts) "
+                    "FROM gen WHERE acct=? AND ts>=? AND ts<? GROUP BY model ORDER BY COUNT(*) DESC",
+                    (email, a, b),
+                )
+            ]
+            return out
+        finally:
+            c.close()
+
+    def account_logs(self, email: str, rng: str, tz: int, page: int, size: int) -> dict[str, Any]:
+        """Danh sách các lượt gọi model phân trang của một tài khoản."""
+        a, b = range_bounds(rng, tz, int(time.time()))
+        c = self.connect()
+        try:
+            total = c.execute("SELECT COUNT(*) FROM gen WHERE acct=? AND ts>=? AND ts<?", (email, a, b)).fetchone()[0]
+            tt = self.titles()
+            rows = [
+                {
+                    "ts": r[0], "source": r[1], "model": r[2], "conv": tt.get(r[3]) or "(không tên)",
+                    "input": r[4], "output": r[5], "cache_write": r[6], "cache_read": r[7],
+                }
+                for r in c.execute(
+                    "SELECT ts, source, model, conv, inp, out, cw, cr FROM gen "
+                    "WHERE acct=? AND ts>=? AND ts<? ORDER BY ts DESC, idx DESC LIMIT ? OFFSET ?",
+                    (email, a, b, size, page * size),
+                )
+            ]
+            return {"total": total, "rows": rows}
+        finally:
+            c.close()
+
+    def export_csv(self, email: str, rng: str, tz: int) -> bytes:
+        """Xuất lịch sử lượt gọi model ra CSV UTF-8 BOM."""
+        a, b = range_bounds(rng, tz, int(time.time()))
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["time", "source", "conversation", "model", "input", "output", "cache_write", "cache_read"])
+        c = self.connect()
+        try:
+            for r in c.execute(
+                "SELECT ts, source, conv, model, inp, out, cw, cr FROM gen "
+                "WHERE acct=? AND ts>=? AND ts<? ORDER BY ts",
+                (email, a, b),
+            ):
+                w.writerow([datetime.fromtimestamp(r[0]).isoformat(sep=" ")] + list(r[1:]))
+        finally:
+            c.close()
+        return buf.getvalue().encode("utf-8-sig")
+
+
+class LogScanner:
+    """Quét định kỳ log phiên và DB hội thoại để cập nhật usage.db."""
+
+    def __init__(self, db: UsageDatabase, logger: ErrorLogger, on_trim: Optional[Callable[[], None]] = None) -> None:
+        self.db = db
+        self.logger = logger
+        self.on_trim = on_trim
+        self.status: dict[str, Any] = {"scanning": False, "done": 0, "total": 0, "last_scan": 0, "errors": 0}
+        self._lock = threading.Lock()
+        self.rescan_event = threading.Event()
+
+    def get_status(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self.status)
+
+    def reset_status(self) -> None:
+        with self._lock:
+            self.status.update(last_scan=0, errors=0)
+
+    def trigger(self) -> None:
+        self.rescan_event.set()
+
+    def scan_once(self) -> None:
+        """Quét các file log và hội thoại theo từng lô (mới nhất trước) để UI có dữ liệu ngay."""
+        conn = self.db.connect()
+        try:
+            known = {p: (m, s) for p, m, s in conn.execute("SELECT path, mtime, size FROM files")}
+
+            def changed(pattern: str) -> list[tuple[float, int, str]]:
+                out = []
+                for p in glob.glob(pattern):
+                    try:
+                        st = os.stat(p)
+                    except OSError:
+                        continue
+                    if known.get(p) != (st.st_mtime, st.st_size):
+                        out.append((st.st_mtime, st.st_size, p))
+                return sorted(out, reverse=True)
+
+            logs = changed(os.path.join(self.db.gemini_dir, "*", "log", "*.log"))
+            convs = changed(os.path.join(self.db.gemini_dir, "*", "conversations", "*.db"))
+            with self._lock:
+                self.status.update(scanning=True, done=0, total=len(logs) + len(convs))
+
+            ide = self.db.ide_account()
+            last = conn.execute("SELECT email FROM auth WHERE src='ide' ORDER BY ts DESC LIMIT 1").fetchone()
+            ide_changed = bool(ide and (not last or last[0] != ide))
+            if ide_changed:
+                with conn:
+                    conn.execute("INSERT INTO auth VALUES(?,?,'ide','')", (int(time.time()), ide))
+
+            n = 0
+            li = ci = 0
+            first_batch = True
+            while li < len(logs) or ci < len(convs):
+                bsz = FIRST_SCAN_BATCH if first_batch else NEXT_SCAN_BATCH
+                log_chunk = logs[li:li + bsz]
+                conv_chunk = convs[ci:ci + bsz]
+                li += len(log_chunk)
+                ci += len(conv_chunk)
+
+                for mt, sz, p in log_chunk:
+                    try:
+                        a, cv, ex = parse_log_file(p)
+                        with conn:
+                            for t in ("auth", "convacct", "exhaust"):
+                                conn.execute(f"DELETE FROM {t} WHERE file=?", (p,))
+                            conn.executemany("INSERT INTO auth VALUES(?,?,?,?)", a)
+                            conn.executemany("INSERT INTO convacct VALUES(?,?,?,?)", cv)
+                            conn.executemany("INSERT INTO exhaust VALUES(?,?,?,?)", ex)
+                            conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
+                    except Exception:
+                        with self._lock:
+                            self.status["errors"] += 1
+                    n += 1
+                    with self._lock:
+                        self.status["done"] = n
+
+                for mt, sz, p in conv_chunk:
+                    try:
+                        rows = parse_conv_file(p, p.split(os.sep)[-3])
+                        conv = os.path.basename(p)[:-3]
+                        with conn:
+                            conn.execute("DELETE FROM gen WHERE conv=?", (conv,))
+                            conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
+                            conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
+                    except Exception:
+                        with self._lock:
+                            self.status["errors"] += 1
+                    n += 1
+                    with self._lock:
+                        self.status["done"] = n
+
+                full_rebind = bool(log_chunk) or (first_batch and ide_changed)
+                with conn:
+                    conn.execute(f"UPDATE gen SET acct={ACCT_EXPR}" + ("" if full_rebind else " WHERE acct IS NULL"))
+                with self._lock:
+                    self.status["last_scan"] = int(time.time())
+                first_batch = False
+                if li < len(logs) or ci < len(convs):
+                    time.sleep(0.01)
+
+            if not logs and not convs and ide_changed:
+                with conn:
+                    conn.execute(f"UPDATE gen SET acct={ACCT_EXPR}")
+
+            should_trim = bool(logs or convs or not self.status["last_scan"])
+            with self._lock:
+                self.status.update(scanning=False, last_scan=int(time.time()))
+            if should_trim and self.on_trim:
+                self.on_trim()
+        finally:
+            conn.close()
+
+    def run_loop(self) -> None:
+        """Vòng lặp quét nền mỗi 20 giây hoặc khi có tín hiệu rescan."""
+        while True:
+            try:
+                self.scan_once()
+            except Exception as e:
+                self.logger.write(f"scanner_loop: {e}")
+                with self._lock:
+                    self.status["scanning"] = False
+                    self.status["errors"] += 1
+                    if not self.status["last_scan"]:
+                        self.status["last_scan"] = int(time.time())
+            self.rescan_event.wait(20)
+            self.rescan_event.clear()

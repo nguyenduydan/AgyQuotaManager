@@ -1,0 +1,421 @@
+"""Kiểm tra, tải và áp dụng bản cập nhật từ GitHub Releases."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+from typing import Any, Callable, Optional
+from urllib.parse import urlparse
+import urllib.request
+import zipfile
+
+from core.agy_cli import hidden_startupinfo
+from core.config import (
+    AppConfig,
+    ErrorLogger,
+    NO_WINDOW,
+    SettingsStore,
+    UPDATE_API,
+    UPDATE_CHECK_INTERVAL,
+    UPDATE_MAX_BYTES,
+    UPDATE_RELEASES_URL,
+    pythonw_exe,
+)
+
+
+def ver_tuple(v: Any) -> tuple[int, ...]:
+    """Chuyển chuỗi SemVer thành tuple số nguyên để so sánh."""
+    s = str(v or "").strip().lstrip("vV").split("-", 1)[0].split("+", 1)[0]
+    if not s:
+        return (0,)
+    parts = []
+    for p in s.split("."):
+        if not p.isdigit():
+            return (0,)
+        parts.append(int(p))
+    return tuple(parts) or (0,)
+
+
+def is_newer_version(latest: Any, current: str) -> bool:
+    """Trả về True nếu latest mới hơn current."""
+    return ver_tuple(latest) > ver_tuple(current)
+
+
+def is_trusted_update_url(url: Any) -> bool:
+    """Chỉ cho phép URL HTTPS thuộc github.com hoặc *.githubusercontent.com."""
+    try:
+        p = urlparse(str(url or ""))
+        host = (p.hostname or "").lower()
+        return p.scheme == "https" and (host == "github.com" or host.endswith(".githubusercontent.com"))
+    except Exception:
+        return False
+
+
+def extract_update_zip(zip_path: str, staging_dir: str) -> None:
+    """Giải nén gói cập nhật an toàn (chống zip-slip, bỏ qua data/ và log/)."""
+    abs_stage = os.path.abspath(staging_dir)
+    os.makedirs(abs_stage, exist_ok=True)
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            norm = info.filename.replace("\\", "/").lstrip("/")
+            if not norm or norm.endswith("/"):
+                continue
+            parts = [p for p in norm.split("/") if p]
+            if not parts or ".." in parts or ":" in parts[0] or Path(norm).is_absolute():
+                raise ValueError("Gói cập nhật không hợp lệ")
+            if parts[0].lower() in ("data", "log"):
+                continue
+            dst = os.path.abspath(os.path.join(abs_stage, *parts))
+            if not (dst == abs_stage or dst.startswith(abs_stage + os.sep)):
+                raise ValueError("Gói cập nhật không hợp lệ")
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with zf.open(info, "r") as src, open(dst, "wb") as out:
+                shutil.copyfileobj(src, out)
+    if not os.path.isfile(os.path.join(abs_stage, "app", "agyquota.py")):
+        raise ValueError("Gói cập nhật thiếu app/agyquota.py")
+
+
+def apply_staged_files(staging_dir: str, root_dir: str, retries: int = 15, delay: float = 0.3) -> None:
+    """Sao chép các file đã giải nén vào thư mục gốc, bảo toàn data/ và log/."""
+    abs_stage = os.path.abspath(staging_dir)
+    abs_root = os.path.abspath(root_dir)
+    for cur, _, files in os.walk(abs_stage):
+        rel_dir = os.path.relpath(cur, abs_stage)
+        top = "" if rel_dir == "." else rel_dir.split(os.sep)[0].lower()
+        if top in ("data", "log"):
+            continue
+        for name in files:
+            src = os.path.join(cur, name)
+            rel_file = name if rel_dir == "." else os.path.join(rel_dir, name)
+            dst = os.path.join(abs_root, rel_file)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            for attempt in range(retries):
+                try:
+                    shutil.copy2(src, dst)
+                    break
+                except (PermissionError, OSError):
+                    if attempt == retries - 1:
+                        raise
+                    time.sleep(delay)
+
+
+class UpdateService:
+    """Quản lý vòng đời kiểm tra, tải về và áp dụng bản cập nhật."""
+
+    def __init__(
+        self,
+        config: AppConfig,
+        settings: SettingsStore,
+        logger: ErrorLogger,
+        on_notify: Optional[Callable[[str, str], None]] = None,
+        on_shutdown: Optional[Callable[[], None]] = None,
+    ) -> None:
+        self.config = config
+        self.settings = settings
+        self.logger = logger
+        self.on_notify = on_notify
+        self.on_shutdown = on_shutdown
+        self._lock = threading.Lock()
+        self.wake_event = threading.Event()
+        self._notified_ver: Optional[str] = None
+        self.state: dict[str, Any] = {
+            "state": "idle",
+            "latest": None,
+            "available": False,
+            "url": UPDATE_RELEASES_URL,
+            "asset_url": "",
+            "asset_name": "",
+            "notes": "",
+            "checked": 0.0,
+            "error": None,
+        }
+
+    def get_status(self) -> dict[str, Any]:
+        """Trả về trạng thái cập nhật công khai cho UI."""
+        with self._lock:
+            res = dict(self.state)
+            res["can_apply"] = bool(res.get("asset_url"))
+            res.pop("asset_url", None)
+            return res
+
+    def load_pending_error(self) -> Optional[str]:
+        """Đọc lỗi cập nhật từ lần khởi động trước (nếu có) rồi xóa file tạm."""
+        err_file = os.path.join(self.config.data_dir, "update_error.json")
+        if not os.path.exists(err_file):
+            return None
+        msg = None
+        try:
+            with open(err_file, "r", encoding="utf-8") as f:
+                info = json.load(f)
+            msg = str(info.get("error") or "").strip() or "Cập nhật không thành công"
+            ver = str(info.get("version") or "").strip()
+            with self._lock:
+                self.state["state"] = "error"
+                self.state["error"] = msg
+                if ver and not self.state.get("latest"):
+                    self.state["latest"] = ver
+        except Exception as e:
+            self.logger.write(f"load_pending_error: {e}")
+        finally:
+            try:
+                os.unlink(err_file)
+            except OSError:
+                pass
+        return msg
+
+    def check(self, manual: bool = False) -> dict[str, Any]:
+        """Kiểm tra bản phát hành mới nhất từ GitHub."""
+        with self._lock:
+            if self.state["state"] in ("downloading", "applying"):
+                return self.get_status()
+            prev_error = None if manual else (self.state["error"] if self.state["state"] == "error" else None)
+            if manual:
+                self.state["state"] = "checking"
+                self.state["error"] = None
+        should_auto = False
+        notify_ver = None
+        try:
+            req = urllib.request.Request(
+                UPDATE_API,
+                headers={"User-Agent": f"AgyQuota/{self.config.app_version}", "Accept": "application/vnd.github+json"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as r:
+                data = json.loads(r.read().decode("utf-8", errors="replace"))
+            tag = str(data.get("tag_name") or "").strip()
+            latest = tag.lstrip("vV")
+            raw_url = str(data.get("html_url") or UPDATE_RELEASES_URL)
+            html_url = raw_url if is_trusted_update_url(raw_url) else UPDATE_RELEASES_URL
+            notes = str(data.get("body") or "").strip()[:1500]
+            asset_url = ""
+            asset_name = ""
+            assets = data.get("assets") or []
+            zips = [a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower().endswith(".zip")]
+            win_zips = [a for a in zips if "win" in str(a.get("name") or "").lower()]
+            chosen = (win_zips or zips or [None])[0]
+            if chosen and is_trusted_update_url(chosen.get("browser_download_url")):
+                asset_url = str(chosen["browser_download_url"])
+                asset_name = str(chosen.get("name") or "")
+
+            with self._lock:
+                now = time.time()
+                if latest and is_newer_version(latest, self.config.app_version):
+                    self.state.update(
+                        state="error" if prev_error else "available",
+                        latest=latest,
+                        available=True,
+                        url=html_url,
+                        asset_url=asset_url,
+                        asset_name=asset_name,
+                        notes=notes,
+                        checked=now,
+                        error=prev_error,
+                    )
+                    if self._notified_ver != latest:
+                        self._notified_ver = latest
+                        notify_ver = latest
+                    if self.settings.app_prefs()["auto_update"] and asset_url and not prev_error:
+                        should_auto = True
+                else:
+                    self.state.update(
+                        state="up_to_date",
+                        latest=latest or self.config.app_version,
+                        available=False,
+                        url=html_url,
+                        asset_url="",
+                        asset_name="",
+                        notes="",
+                        checked=now,
+                        error=None,
+                    )
+            if notify_ver and self.on_notify:
+                self.on_notify("Có bản cập nhật mới", f"Agy Quota v{notify_ver} đã sẵn sàng.")
+            if should_auto:
+                self.start()
+        except Exception as e:
+            self.logger.write(f"check_update: {e}")
+            with self._lock:
+                if manual:
+                    self.state["state"] = "error"
+                    self.state["error"] = "Không thể kiểm tra cập nhật (kiểm tra kết nối mạng)"
+                    self.state["checked"] = time.time()
+                else:
+                    if self.state["error"]:
+                        self.state["state"] = "error"
+                    else:
+                        self.state["state"] = "available" if self.state["available"] else "idle"
+        return self.get_status()
+
+    def spawn_updater_and_exit(
+        self,
+        staging_dir: str,
+        root_dir: Optional[str] = None,
+        err_file: Optional[str] = None,
+        target_ver: str = "",
+    ) -> None:
+        """Khởi chạy script apply_update.py ẩn để thay thế file và mở lại app."""
+        root = root_dir or self.config.root_dir
+        err_path = err_file or os.path.join(self.config.data_dir, "update_error.json")
+        tmp_parent = os.path.dirname(os.path.abspath(staging_dir))
+        script_path = os.path.join(tmp_parent, "apply_update.py")
+        script_body = """import ctypes, json, os, shutil, subprocess, sys, time
+
+pid = int(sys.argv[1])
+stage = sys.argv[2]
+root = sys.argv[3]
+err_file = sys.argv[4]
+target_ver = sys.argv[5] if len(sys.argv) > 5 else ""
+
+if sys.platform == "win32":
+    k32 = ctypes.windll.kernel32
+    h = k32.OpenProcess(0x00100000, False, pid)
+    if h:
+        k32.WaitForSingleObject(h, 15000)
+        k32.CloseHandle(h)
+else:
+    for _ in range(50):
+        try:
+            os.kill(pid, 0)
+            time.sleep(0.3)
+        except OSError:
+            break
+
+failed_msg = None
+try:
+    for cur, _, files in os.walk(stage):
+        rel_dir = os.path.relpath(cur, stage)
+        top = "" if rel_dir == "." else rel_dir.split(os.sep)[0].lower()
+        if top in ("data", "log"):
+            continue
+        for name in files:
+            src = os.path.join(cur, name)
+            rel_file = name if rel_dir == "." else os.path.join(rel_dir, name)
+            dst = os.path.join(root, rel_file)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            copied = False
+            last_exc = None
+            for attempt in range(20):
+                try:
+                    shutil.copy2(src, dst)
+                    copied = True
+                    break
+                except (PermissionError, OSError) as exc:
+                    last_exc = exc
+                    time.sleep(0.3)
+            if not copied:
+                failed_msg = f"Không thể cập nhật {rel_file} (file đang được tiến trình khác sử dụng)"
+                raise last_exc
+except Exception as exc:
+    if not failed_msg:
+        failed_msg = f"Lỗi cập nhật: {exc}"
+    try:
+        os.makedirs(os.path.dirname(err_file), exist_ok=True)
+        with open(err_file, "w", encoding="utf-8") as ef:
+            json.dump({"error": failed_msg, "version": target_ver, "ts": time.time()}, ef, ensure_ascii=False)
+    except Exception:
+        pass
+    try:
+        log_dir = os.path.join(root, "log")
+        os.makedirs(log_dir, exist_ok=True)
+        with open(os.path.join(log_dir, "error.txt"), "a", encoding="utf-8") as lf:
+            lf.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] [updater] {failed_msg}: {exc}\\n")
+    except Exception:
+        pass
+finally:
+    shutil.rmtree(os.path.dirname(stage), ignore_errors=True)
+
+exe_app = os.path.join(root, "AgyQuota.exe")
+if os.path.exists(exe_app):
+    cmd = [exe_app]
+else:
+    py = sys.executable
+    pw = os.path.join(os.path.dirname(py), "pythonw.exe")
+    cmd = [pw if os.path.exists(pw) else py, os.path.join(root, "app", "agyquota.py")]
+
+flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
+subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, close_fds=True)
+"""
+        with open(script_path, "w", encoding="utf-8") as f:
+            f.write(script_body)
+        subprocess.Popen(
+            [pythonw_exe(), script_path, str(os.getpid()), staging_dir, root, err_path, str(target_ver or "")],
+            cwd=tmp_parent,
+            stdin=subprocess.DEVNULL,
+            creationflags=NO_WINDOW,
+            startupinfo=hidden_startupinfo(),
+            close_fds=True,
+        )
+
+    def _run(self) -> None:
+        tmp_dir = None
+        try:
+            with self._lock:
+                asset_url = self.state.get("asset_url", "")
+                target_ver = self.state.get("latest") or ""
+            if not is_trusted_update_url(asset_url):
+                raise ValueError("Nguồn tải bản cập nhật không hợp lệ")
+            tmp_dir = tempfile.mkdtemp(prefix="agyquota-upd-")
+            zip_path = os.path.join(tmp_dir, "update.zip")
+            stage_dir = os.path.join(tmp_dir, "stage")
+            req = urllib.request.Request(asset_url, headers={"User-Agent": f"AgyQuota/{self.config.app_version}"})
+            total = 0
+            with urllib.request.urlopen(req, timeout=60) as r, open(zip_path, "wb") as out:
+                while True:
+                    chunk = r.read(65536)
+                    if not chunk:
+                        break
+                    total += len(chunk)
+                    if total > UPDATE_MAX_BYTES:
+                        raise ValueError("Gói cập nhật vượt quá kích thước cho phép")
+                    out.write(chunk)
+            extract_update_zip(zip_path, stage_dir)
+            with self._lock:
+                self.state["state"] = "applying"
+            self.spawn_updater_and_exit(
+                stage_dir,
+                self.config.root_dir,
+                os.path.join(self.config.data_dir, "update_error.json"),
+                target_ver,
+            )
+            time.sleep(0.8)
+            if self.on_shutdown:
+                self.on_shutdown()
+            os._exit(0)
+        except Exception as e:
+            if tmp_dir:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+            self.logger.write(f"_run_update: {e}", exc=e)
+            with self._lock:
+                self.state["state"] = "error"
+                self.state["error"] = str(e)
+            if self.on_notify:
+                self.on_notify("Cập nhật thất bại", f"Không thể cập nhật: {e}")
+
+    def start(self) -> dict[str, Any]:
+        """Bắt đầu tải và cài đặt bản cập nhật ở luồng nền."""
+        with self._lock:
+            if self.state["state"] in ("downloading", "applying"):
+                return self.get_status()
+            if not self.state["available"] or not self.state["asset_url"]:
+                raise ValueError("Chưa có gói cập nhật để cài đặt")
+            self.state["state"] = "downloading"
+            self.state["error"] = None
+        threading.Thread(target=self._run, daemon=True).start()
+        return self.get_status()
+
+    def run_loop(self, pending_err: Optional[str] = None) -> None:
+        """Vòng lặp kiểm tra cập nhật định kỳ."""
+        if pending_err:
+            time.sleep(2)
+            if self.on_notify:
+                self.on_notify("Cập nhật thất bại", pending_err)
+        self.wake_event.wait(5)
+        while True:
+            self.check(manual=False)
+            self.wake_event.wait(UPDATE_CHECK_INTERVAL)
+            self.wake_event.clear()

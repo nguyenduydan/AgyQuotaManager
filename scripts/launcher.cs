@@ -171,7 +171,8 @@ static class Launcher
             {
                 WorkingDirectory = baseDir,
                 UseShellExecute = false,
-                CreateNoWindow = true
+                CreateNoWindow = true,
+                WindowStyle = ProcessWindowStyle.Hidden
             };
             var proc = Process.Start(psi);
             if (proc != null && proc.WaitForExit(1200) && proc.ExitCode != 0)
@@ -273,8 +274,14 @@ static class WebViewHost
                 var userData = Path.Combine(baseDir, "data", "webview2");
                 var env = await CoreWebView2Environment.CreateAsync(null, userData);
                 await wv.EnsureCoreWebView2Async(env);
-                wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
-                wv.CoreWebView2.Settings.IsZoomControlEnabled = true;
+                var settings = wv.CoreWebView2.Settings;
+                settings.IsStatusBarEnabled = false;
+                settings.IsZoomControlEnabled = false;
+                settings.IsPinchZoomEnabled = false;
+                settings.IsSwipeNavigationEnabled = false;
+                settings.AreBrowserAcceleratorKeysEnabled = false;
+                settings.AreDevToolsEnabled = false;
+                settings.AreDefaultContextMenusEnabled = false;
                 wv.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs e)
                 {
                     if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited ||

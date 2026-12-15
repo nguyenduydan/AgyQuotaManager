@@ -31,6 +31,16 @@ RELEASE_FILES = (
 )
 
 
+def release_files(root=BASE):
+    core_dir = os.path.join(root, "app", "core")
+    core_py = sorted(
+        os.path.join("app", "core", name)
+        for name in os.listdir(core_dir)
+        if name.endswith(".py")
+    ) if os.path.isdir(core_dir) else []
+    return list(RELEASE_FILES) + core_py
+
+
 def ensure_webview2():
     if all(os.path.exists(os.path.join(WV2_DIR, name)) for name in WV2_FILES.values()):
         return WV2_DIR
@@ -98,7 +108,7 @@ def build_zip(out_dir=None):
     os.makedirs(out_dir, exist_ok=True)
     zip_path = os.path.join(out_dir, f"AgyQuota-v{APP_VERSION}-win.zip")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        for rel in RELEASE_FILES:
+        for rel in release_files():
             src = os.path.join(BASE, rel)
             if not os.path.exists(src):
                 raise FileNotFoundError(f"Thieu file release: {rel}")
