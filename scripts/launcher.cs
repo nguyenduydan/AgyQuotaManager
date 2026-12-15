@@ -69,6 +69,9 @@ static class Launcher
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     static extern bool SetDllDirectory(string lpPathName);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool DeleteFile(string lpFileName);
     static string FindPython()
     {
         var path = Environment.GetEnvironmentVariable("PATH") ?? "";
@@ -119,7 +122,20 @@ static class Launcher
                 {
                     var name = new AssemblyName(e.Name).Name + ".dll";
                     var path = Path.Combine(wv2Dir, name);
-                    return File.Exists(path) ? Assembly.LoadFrom(path) : null;
+                    if (!File.Exists(path)) return null;
+                    DeleteFile(path + ":Zone.Identifier");
+                    try
+                    {
+                        return Assembly.LoadFrom(path);
+                    }
+                    catch (FileLoadException)
+                    {
+                        return Assembly.Load(File.ReadAllBytes(path));
+                    }
+                    catch (NotSupportedException)
+                    {
+                        return Assembly.Load(File.ReadAllBytes(path));
+                    }
                 };
                 return WebViewHost.Run(args[1], baseDir);
             }

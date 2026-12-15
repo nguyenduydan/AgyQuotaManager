@@ -1,4 +1,4 @@
-import json, os, re, sys, tempfile, unittest, zipfile
+import json, os, re, shutil, subprocess, sys, tempfile, time, unittest, zipfile
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -193,6 +193,57 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertNotIn("st.version||'1.0.0'", html)
         exe_out = build_release.build_exe(os.path.join(self.tmp, "AgyQuota_test.exe"))
         self.assertTrue(os.path.exists(exe_out))
+
+    def test_launcher_loads_webview2_with_motw(self):
+        if os.name != "nt":
+            self.skipTest("Windows only")
+        tmp = tempfile.mkdtemp()
+        proc = None
+        try:
+            exe = build_release.build_exe(os.path.join(tmp, "AgyQuota.exe"))
+            wv2_dst = os.path.join(tmp, "app", "webview2")
+            os.makedirs(wv2_dst, exist_ok=True)
+            for name in build_release.WV2_FILES.values():
+                shutil.copy2(os.path.join(ROOT, "app", "webview2", name), os.path.join(wv2_dst, name))
+            winforms_dll = os.path.join(wv2_dst, "Microsoft.Web.WebView2.WinForms.dll")
+            core_dll = os.path.join(wv2_dst, "Microsoft.Web.WebView2.Core.dll")
+            for dll in (winforms_dll, core_dll):
+                try:
+                    with open(dll + ":Zone.Identifier", "w", encoding="ascii") as f:
+                        f.write("[ZoneTransfer]\nZoneId=3\n")
+                except OSError as e:
+                    self.skipTest(f"NTFS ADS not supported: {e}")
+
+            proc = subprocess.Popen([exe, "--view", "about:blank"], cwd=tmp)
+            log_path = os.path.join(tmp, "log", "error.txt")
+            log_text = ""
+            for _ in range(30):
+                if os.path.exists(log_path):
+                    with open(log_path, encoding="utf-8", errors="replace") as f:
+                        log_text = f.read()
+                    if any(k in log_text for k in ("0x80131515", "FileLoadException", "loadFromRemoteSources")):
+                        break
+                if not os.path.exists(winforms_dll + ":Zone.Identifier"):
+                    time.sleep(0.3)
+                    if os.path.exists(log_path):
+                        with open(log_path, encoding="utf-8", errors="replace") as f:
+                            log_text = f.read()
+                    break
+                time.sleep(0.1)
+
+            self.assertNotIn("0x80131515", log_text)
+            self.assertNotIn("FileLoadException", log_text)
+            self.assertNotIn("loadFromRemoteSources", log_text)
+            self.assertFalse(os.path.exists(winforms_dll + ":Zone.Identifier"))
+        finally:
+            if proc is not None and proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait(timeout=5)
+            shutil.rmtree(tmp, ignore_errors=True)
 
     def test_bump_version_helpers(self):
         self.assertEqual(bump_version.next_version("1.0.0", "patch"), "1.0.1")
