@@ -69,11 +69,18 @@ class SystemMetrics:
                 ("PrivateUsage", ctypes.c_size_t),
             ]
 
+        class _PMC2(ctypes.Structure):
+            _fields_ = _PMC._fields_ + [
+                ("PrivateWorkingSetSize", ctypes.c_size_t),
+                ("SharedCommitUsage", ctypes.c_ulonglong),
+            ]
+
         self._pmc_cls = _PMC
+        self._pmc2_cls = _PMC2
         self._k32 = ctypes.windll.kernel32
         self._k32.GetCurrentProcess.restype = ctypes.c_void_p
         self._ps = ctypes.windll.psapi
-        self._ps.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.POINTER(_PMC), ctypes.c_ulong]
+        self._ps.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
         self._ps.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
         ft_p = ctypes.POINTER(ctypes.c_ulonglong)
         self._k32.GetProcessTimes.argtypes = [ctypes.c_void_p, ft_p, ft_p, ft_p, ft_p]
@@ -90,20 +97,23 @@ class SystemMetrics:
         if not self._win_ready:
             return None
         h = self._k32.GetCurrentProcess()
-        pmc = self._pmc_cls()
+        pmc = self._pmc2_cls()
         pmc.cb = ctypes.sizeof(pmc)
-        if not self._ps.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
-            return None
+        has_priv_ws = bool(self._ps.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb))
+        if not has_priv_ws:
+            pmc = self._pmc_cls()
+            pmc.cb = ctypes.sizeof(pmc)
+            if not self._ps.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+                return None
         c, e, k, u = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
         wall = time.monotonic()
         if self._k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
             cpu = (k.value + u.value) / 1e7
             dw = wall - self._prev["wall"]
-            if self._prev["wall"] and dw >= 0.4:
-                self._prev["pct"] = round(
-                    min(100.0, max(0.0, (cpu - self._prev["cpu"]) / (dw * (os.cpu_count() or 1)) * 100)),
-                    1,
-                )
+            if self._prev["wall"] and dw >= 1.0:
+                self._prev["pct"] = int(round(
+                    min(100.0, max(0.0, (cpu - self._prev["cpu"]) / (dw * (os.cpu_count() or 1)) * 100))
+                ))
                 self._prev.update(wall=wall, cpu=cpu)
             elif not self._prev["wall"]:
                 self._prev.update(wall=wall, cpu=cpu)
@@ -111,10 +121,13 @@ class SystemMetrics:
             db_mb = round(os.path.getsize(self.db_path) / 1048576, 1)
         except OSError:
             db_mb = 0.0
+        ws_bytes = pmc.WorkingSetSize
+        ram_bytes = pmc.PrivateWorkingSetSize if has_priv_ws else ws_bytes
         return {
-            "ram_mb": round(pmc.WorkingSetSize / 1048576, 1),
+            "ram_mb": round(ram_bytes / 1048576, 1),
+            "ws_mb": round(ws_bytes / 1048576, 1),
             "priv_mb": round(pmc.PrivateUsage / 1048576, 1),
-            "cpu_pct": self._prev["pct"],
+            "cpu_pct": int(self._prev["pct"]),
             "db_mb": db_mb,
             "pid": os.getpid(),
             "uptime": int(time.time() - self.start_time),

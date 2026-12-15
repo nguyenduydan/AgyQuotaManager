@@ -1083,7 +1083,7 @@ function renderSys(m){
   if(!m){el.hidden=true;return}
   el.hidden=false;
   el.innerHTML=`RAM <b>${m.ram_mb} MB</b> · CPU <b>${m.cpu_pct}%</b>`;
-  el.title=`Tiến trình AgyQuota (PID ${m.pid})\nRAM (Working Set): ${m.ram_mb} MB · Private: ${m.priv_mb} MB\nCPU: ${m.cpu_pct}% · DB: ${m.db_mb} MB · Uptime: ${dur(m.uptime)}`;
+  el.title=`Tiến trình AgyQuota (PID ${m.pid})\nRAM (Private WS): ${m.ram_mb} MB · Working Set: ${m.ws_mb??m.ram_mb} MB · Commit: ${m.priv_mb} MB\nCPU: ${m.cpu_pct}% · DB: ${m.db_mb} MB · Uptime: ${dur(m.uptime)}`;
 }
 let lastUpdErr='';
 function renderUpdate(u){
