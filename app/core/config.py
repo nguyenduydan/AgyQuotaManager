@@ -17,7 +17,9 @@ SOURCE_LABEL = {"antigravity": "IDE", "antigravity-cli": "CLI"}
 DEFAULT_ACCOUNT = {"alias": "", "hidden": False}
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 WARN_CHOICES = (0, 10, 15, 20)
-UI_VIEWS = ("classic", "focus")
+UI_VIEWS = ("1", "2", "4", "6", "list")
+UI_VIEW_DEFAULT = "4"
+LEGACY_UI_VIEWS = {"focus": "1", "classic": "4", "10": "list"}
 REFRESH_CHOICES = (0, 1, 2, 5, 10, 15, 30, 60)
 REFRESH_DEFAULT = 5
 AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
@@ -292,12 +294,13 @@ class SettingsStore:
         s = self.load()
         rm = s.get("refresh_minutes", REFRESH_DEFAULT)
         nt = s.get("notify_threshold", 15)
-        uv = s.get("ui_view", "classic")
+        uv = str(s.get("ui_view", UI_VIEW_DEFAULT))
+        uv = LEGACY_UI_VIEWS.get(uv, uv)
         return {
             "refresh_minutes": rm if rm in REFRESH_CHOICES else REFRESH_DEFAULT,
             "close_to_tray": bool(s.get("close_to_tray", True)),
             "notify_threshold": nt if nt in WARN_CHOICES else 15,
-            "ui_view": uv if uv in UI_VIEWS else "classic",
+            "ui_view": uv if uv in UI_VIEWS else UI_VIEW_DEFAULT,
             "autostart": self.get_autostart(),
             "auto_update": bool(s.get("auto_update", False)),
         }
@@ -324,6 +327,7 @@ class SettingsStore:
                 s["notify_threshold"] = nt
             if "ui_view" in raw:
                 uv = str(raw["ui_view"]).strip().lower()
+                uv = LEGACY_UI_VIEWS.get(uv, uv)
                 if uv not in UI_VIEWS:
                     raise ValueError("Chế độ giao diện không hợp lệ")
                 s["ui_view"] = uv

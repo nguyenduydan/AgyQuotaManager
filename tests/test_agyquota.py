@@ -194,15 +194,19 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.store.update_account("h1@mail.com", alias="An1", hidden=True)
         self.store.update_account("v1@mail.com", alias="Hien1", hidden=False)
         self.assertEqual(self.store.hidden_accounts(), [{"email": "h1@mail.com", "alias": "An1"}])
-        self.assertEqual(self.store.app_prefs()["ui_view"], "classic")
+        self.assertEqual(self.store.app_prefs()["ui_view"], "4")
 
         p = self.store.save_app_settings(
-            {"close_to_tray": False, "notify_threshold": 10, "refresh_minutes": 15, "ui_view": "focus"}
+            {"close_to_tray": False, "notify_threshold": 10, "refresh_minutes": 15, "ui_view": "6"}
         )
         self.assertFalse(p["close_to_tray"])
         self.assertEqual(p["notify_threshold"], 10)
         self.assertEqual(p["refresh_minutes"], 15)
-        self.assertEqual(p["ui_view"], "focus")
+        self.assertEqual(p["ui_view"], "6")
+        self.assertEqual(self.store.save_app_settings({"ui_view": "classic"})["ui_view"], "4")
+        self.assertEqual(self.store.save_app_settings({"ui_view": "focus"})["ui_view"], "1")
+        self.assertEqual(self.store.save_app_settings({"ui_view": "list"})["ui_view"], "list")
+        self.assertEqual(self.store.save_app_settings({"ui_view": "10"})["ui_view"], "list")
 
         with self.assertRaises(ValueError):
             self.store.save_app_settings({"notify_threshold": 99})
