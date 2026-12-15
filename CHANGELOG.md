@@ -2,6 +2,15 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.5.0] - 2026-12-15
+
+### Thay đổi
+- feat(ui): chuyển bể nước ngang, slider 1-2-4-6 cột và tab danh sách phân trang
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.5.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.4.1] - 2026-12-15
 
 ### Thay đổi
