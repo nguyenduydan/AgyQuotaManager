@@ -922,7 +922,7 @@ function setSummary(){
 // ---------- cài đặt ứng dụng
 function renderSettings(){
   const st=S.st||{},p=st.prefs||{},hs=st.hidden_accounts||[];
-  $('#appVer').textContent=`Phiên bản v${st.version||'1.0.0'}`;
+  $('#appVer').textContent=st.version?`Phiên bản v${st.version}`:'Agy Quota';
   $('#sTray').checked=p.close_to_tray!==false;
   $('#sAuto').checked=!!p.autostart;
   const wt=p.notify_threshold??15;

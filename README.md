@@ -33,7 +33,9 @@ Chạy:
 ```bash
 python scripts/build_release.py
 ```
-File phát hành sạch (không chứa thư mục `data/` cá nhân) sẽ được tạo tại `dist/AgyQuota-v1.0.0-win.zip`.
+File phát hành sạch (không chứa thư mục `data/` cá nhân) sẽ được tạo tại `dist/AgyQuota-v<version>-win.zip`.
+
+Quy tắc tăng version (SemVer) và checklist phát hành được quy định tại [AGENTS.md](AGENTS.md) và lịch sử thay đổi tại [CHANGELOG.md](CHANGELOG.md).
 
 ## Bảo mật dữ liệu
 

@@ -1,4 +1,4 @@
-import os, sys, tempfile, unittest, zipfile
+import os, re, sys, tempfile, unittest, zipfile
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -179,6 +179,19 @@ class AppSettingsAndRelease(unittest.TestCase):
         })
         self.assertEqual(exe_hdr, b"MZ")
         self.assertFalse(any(n.startswith("data/") for n in names))
+
+    def test_version_consistency(self):
+        self.assertRegex(A.APP_VERSION, r"^\d+\.\d+\.\d+$")
+        with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
+            cl = f.read()
+        m = re.search(rf"^## \[{re.escape(A.APP_VERSION)}\][^\n]*\n(.*?)(?=^## \[|\Z)", cl, re.M | re.S)
+        self.assertIsNotNone(m, f"CHANGELOG.md thieu muc [{A.APP_VERSION}]")
+        self.assertTrue(m.group(1).strip())
+        with open(os.path.join(ROOT, "app", "web", "index.html"), encoding="utf-8") as f:
+            html = f.read()
+        self.assertNotIn("st.version||'1.0.0'", html)
+        exe_out = build_release.build_exe(os.path.join(self.tmp, "AgyQuota_test.exe"))
+        self.assertTrue(os.path.exists(exe_out))
 
 
 if __name__ == "__main__":

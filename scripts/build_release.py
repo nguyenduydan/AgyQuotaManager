@@ -3,6 +3,7 @@ import io
 import os
 import subprocess
 import sys
+import tempfile
 import urllib.request
 import zipfile
 
@@ -60,18 +61,33 @@ def build_exe(out_path=None):
     ico = ensure_icon()
     wv2 = ensure_webview2()
     csc = _find_csc()
-    cmd = [
-        csc, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/win32icon:{ico}",
-        "/reference:System.Drawing.dll",
-        "/reference:System.Windows.Forms.dll",
-        f"/reference:{os.path.join(wv2, 'Microsoft.Web.WebView2.Core.dll')}",
-        f"/reference:{os.path.join(wv2, 'Microsoft.Web.WebView2.WinForms.dll')}",
-        f"/out:{out_path}", cs,
-    ]
-    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    if r.returncode != 0:
-        raise RuntimeError((r.stdout + r.stderr).strip() or "Bien dich AgyQuota.exe that bai")
-    return out_path
+    asm_ver = ".".join((APP_VERSION.split(".") + ["0", "0", "0"])[:3]) + ".0"
+    asm_info = (
+        "using System.Reflection;\n"
+        '[assembly: AssemblyTitle("Agy Quota")]\n'
+        '[assembly: AssemblyProduct("Agy Quota")]\n'
+        f'[assembly: AssemblyVersion("{asm_ver}")]\n'
+        f'[assembly: AssemblyFileVersion("{asm_ver}")]\n'
+    )
+    tf = tempfile.NamedTemporaryFile("w", suffix=".cs", delete=False, encoding="utf-8")
+    try:
+        tf.write(asm_info)
+        tf.close()
+        cmd = [
+            csc, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/win32icon:{ico}",
+            "/reference:System.Drawing.dll",
+            "/reference:System.Windows.Forms.dll",
+            f"/reference:{os.path.join(wv2, 'Microsoft.Web.WebView2.Core.dll')}",
+            f"/reference:{os.path.join(wv2, 'Microsoft.Web.WebView2.WinForms.dll')}",
+            f"/out:{out_path}", cs, tf.name,
+        ]
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if r.returncode != 0:
+            raise RuntimeError((r.stdout + r.stderr).strip() or "Bien dich AgyQuota.exe that bai")
+        return out_path
+    finally:
+        if os.path.exists(tf.name):
+            os.unlink(tf.name)
 
 
 def build_zip(out_dir=None):
