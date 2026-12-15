@@ -293,5 +293,110 @@ class ErrorLogging(unittest.TestCase):
             self.assertIn("sau xoay vong", f.read())
 
 
+class TokenModeAndUnassigned(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.orig = (A.DB, A.SETTINGS, A.PROFILES, A.find_agy, dict(A.quota))
+        A.DB = os.path.join(self.tmp, "usage.db")
+        A.SETTINGS = os.path.join(self.tmp, "settings.json")
+        A.PROFILES = os.path.join(self.tmp, "profiles")
+        os.makedirs(A.PROFILES, exist_ok=True)
+        A.quota.clear()
+
+    def tearDown(self):
+        A.DB, A.SETTINGS, A.PROFILES, A.find_agy, q = self.orig
+        A.quota.clear()
+        A.quota.update(q)
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_accounts_excludes_empty_email_and_includes_week(self):
+        now = int(time.time())
+        c = A.db()
+        try:
+            c.executescript(A.SCHEMA)
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("c1", 0, now, "antigravity", "m1", 10, 20, 5, 15, ""))
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("c2", 0, now - 86400 * 2, "antigravity", "m1", 100, 200, 50, 150, "u@x.com"))
+            c.commit()
+        finally:
+            c.close()
+
+        res = A.accounts(0)
+        self.assertEqual([a["email"] for a in res], ["u@x.com"])
+        self.assertEqual(res[0]["today"]["requests"], 0)
+        self.assertEqual(res[0]["week"]["requests"], 1)
+        self.assertEqual(res[0]["week"]["input"], 100)
+        self.assertEqual(res[0]["week"]["output"], 200)
+
+    def test_start_login_without_agy_raises_and_cleans_up(self):
+        A.find_agy = lambda: None
+        with self.assertRaises(FileNotFoundError):
+            A.start_login("browser")
+        self.assertEqual(os.listdir(A.PROFILES), [])
+
+    def test_estimate_5h_modes(self):
+        now = int(time.time())
+        c = A.db()
+        try:
+            c.executescript(A.SCHEMA)
+            # 1) idle 5h (no recent gen, no exhaust) -> remain 100, calibrated False
+            est_idle = A.estimate_5h(c, "idle@x.com", now, None)
+            self.assertEqual(est_idle["remain"], 100)
+            self.assertFalse(est_idle["calibrated"])
+            self.assertEqual(est_idle["tokens"], 0)
+
+            # 2) active 5h uncalibrated -> remain None, tokens > 0
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("c1", 0, now - 600, "antigravity", "m1", 100, 150, 0, 50, "uncal@x.com"))
+            est_uncal = A.estimate_5h(c, "uncal@x.com", now, None)
+            self.assertIsNone(est_uncal["remain"])
+            self.assertEqual(est_uncal["tokens"], 300)
+            self.assertEqual(est_uncal["requests"], 1)
+            self.assertFalse(est_uncal["calibrated"])
+
+            # 3) calibrated from past exhaust (1000 tokens before past exhaust, 400 tokens in current 5h -> remain 60)
+            past_ex = now - 10 * 3600
+            c.execute("INSERT INTO exhaust(ts,email,reset,file) VALUES(?,?,?,?)",
+                      (past_ex, "cal@x.com", past_ex + 3600, "f1.log"))
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("c2", 0, past_ex - 1000, "antigravity", "m1", 500, 500, 0, 0, "cal@x.com"))
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("c3", 0, now - 300, "antigravity", "m1", 200, 200, 0, 0, "cal@x.com"))
+            c.commit()
+
+            est_cal = A.estimate_5h(c, "cal@x.com", now, None)
+            self.assertTrue(est_cal["calibrated"])
+            self.assertEqual(est_cal["cap"], 1000)
+            self.assertEqual(est_cal["remain"], 60)
+
+            # 4) active exhausted_until > now -> remain 0
+            est_ex = A.estimate_5h(c, "cal@x.com", now, now + 1800)
+            self.assertEqual(est_ex["remain"], 0)
+            self.assertEqual(est_ex["reset"], now + 1800)
+        finally:
+            c.close()
+
+    def test_refresh_quotas_without_agy_skips_fetch(self):
+        orig_fetch, orig_shared = A.fetch_quota, A.shared.get("email")
+        try:
+            A.find_agy = lambda: None
+            A.shared["email"] = "old@x.com"
+            A.fetch_quota = lambda prof=None: (_ for _ in ()).throw(AssertionError("fetch_quota should not be called"))
+            A.refresh_quotas()
+            self.assertIsNone(A.shared["email"])
+            self.assertEqual(A.quota_clock["total"], 0)
+            self.assertEqual(A.quota_clock["done"], 0)
+        finally:
+            A.fetch_quota = orig_fetch
+            A.shared["email"] = orig_shared
+
+    def test_get_agy_install_reflects_find_agy(self):
+        A.find_agy = lambda: None
+        self.assertFalse(A.get_agy_install()["agy_ok"])
+        A.find_agy = lambda: "C:/agy/agy.exe"
+        self.assertTrue(A.get_agy_install()["agy_ok"])
+
+
 if __name__ == "__main__":
     unittest.main()

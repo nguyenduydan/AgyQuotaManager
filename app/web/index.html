@@ -100,6 +100,7 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 .fbox.fquota{position:relative;overflow:hidden;align-items:center;justify-content:center;text-align:center;min-height:132px;background:var(--track)}
 .ftank{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
 .ftank .water{fill:var(--w);transition:fill .6s}
+.ftank.est .water{opacity:.65}
 .ftank .lvl{transition:transform 1.1s cubic-bezier(.34,1.3,.5,1)}
 @keyframes fwave{to{transform:translateX(-100px)}}
 .ftank .fw1{animation:fwave 3.2s linear infinite;opacity:.85}
@@ -137,6 +138,7 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 .tank{flex:none;width:76px;height:108px;overflow:visible}
 .tank .glass{fill:var(--track)}
 .tank .rim{fill:none;stroke:var(--line);stroke-width:1.5}
+.tank.est .rim{stroke-dasharray:4 3}
 .tank .lvl{transition:transform 1.4s cubic-bezier(.34,1.3,.5,1)}
 .tank .water{fill:var(--w);transition:fill .6s}
 @keyframes wave{to{transform:translateX(-32px)}}
@@ -268,8 +270,12 @@ dialog .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 dialog .hint{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.5}
 dialog .err{font-size:12px;color:var(--bad);margin-top:8px;min-height:16px}
 dialog .act{display:flex;gap:8px;margin-top:16px}
-.warnbar{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:var(--text);border-radius:14px;padding:12px 16px;margin-bottom:14px;font-size:13px;line-height:1.5}
+.warnbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:var(--text);border-radius:14px;padding:12px 16px;margin-bottom:14px;font-size:13px;line-height:1.5}
 .warnbar b{color:var(--warn)}
+.warnbar .wact{display:flex;gap:8px;flex:none}
+.tbig{font-size:24px;font-weight:750;letter-spacing:-.5px;line-height:1.1;margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.tbig small{font-size:12px;font-weight:500;color:var(--muted);margin-left:4px}
+.tsub{font-size:12px;color:var(--muted);margin-bottom:6px}
 .srow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
 .srow:last-of-type{border-bottom:0}
 .srow .st{font-size:13.5px;font-weight:500}
@@ -336,7 +342,7 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
   </header>
 
   <main id="list">
-    <div class="warnbar" id="agyWarn" hidden><b>Không tìm thấy CLI <code>agy</code>.</b> Hãy cài đặt hoặc thêm <code>agy</code> vào PATH để lấy quota trực tiếp từ Google. Thống kê token từ log local vẫn hoạt động bình thường.</div>
+    <div class="warnbar" id="agyWarn" hidden><div><b>Chế độ bể ước lượng (5h):</b> Chưa cài CLI <code>agy</code> nên app đang ước lượng bể quota từ log &amp; SQLite local. Cài <code>agy</code> (1 click) để lấy % quota thật từ Google cho nhiều tài khoản.</div><div class="wact"><button class="btn sm primary" id="warnInstall">Cài agy CLI</button><button class="btn sm" id="warnHide">Ẩn</button></div></div>
     <div class="viewbar">
       <span class="vlbl">Chế độ hiển thị</span>
       <div class="seg" id="viewSeg" role="tablist" aria-label="Chế độ hiển thị">
@@ -346,7 +352,7 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
       </div>
     </div>
     <div class="grid" id="cards"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
-    <p class="note">Quota lấy trực tiếp từ server qua CLI chính thức (<code>agy usage</code>), tự cập nhật theo ô <b>Tự động</b> ở trên. Bể nước là mức còn lại thấp nhất của nhóm Gemini. Tài khoản chưa đăng nhập chỉ có thống kê sử dụng từ log.</p>
+    <p class="note">Quota thật lấy trực tiếp từ server qua CLI chính thức (<code>agy usage</code>), tự cập nhật theo ô <b>Tự động</b> ở trên. Tài khoản chưa đăng nhập CLI hoặc chưa cài <code>agy</code> sẽ hiển thị bể <b>ước lượng 5h</b> (viền đứt nét) từ log &amp; SQLite local.</p>
   </main>
 
   <main id="detail" hidden>
@@ -493,7 +499,8 @@ $('#oRetry').onclick=()=>retry();
 const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
 const nameOf=a=>a.alias||(a.email?a.email.split('@')[0]:'Chưa xác định');
 const S={accounts:[],cur:null,range:'today',tab:'logs',page:0,size:10,detail:null,logs:null,loaded:false,ready:false,view:localStorage.ui_view==='focus'?'focus':'classic'};
-let renderedView=null,viewSaving=false;
+const agyOk=()=>!(S.st&&S.st.agy_ok===false);
+let renderedView=null,renderedAgyOk=null,viewSaving=false;
 const vt=fn=>document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches?document.startViewTransition(fn):fn();
 
 // ---------- tiện ích animation
@@ -528,18 +535,23 @@ const pctColor=r=>r==null?'var(--muted)':r>40?'var(--ok)':r>15?'var(--warn)':'va
 const until=t=>`<span data-until="${t}">${dur(t-Date.now()/1000)}</span>`;
 const gname=n=>n.replace(/\s*models?$/i,'').replace(/ and /i,' & ');
 const WIN={'5h':'5 giờ',weekly:'Tuần'};
-function qstate(a){ // bể nước = bucket thấp nhất của nhóm đầu tiên (Gemini) theo quota thật
+function qstate(a){ // bể nước = bucket thấp nhất của nhóm đầu tiên (Gemini) theo quota thật, fallback sang ước lượng 5h
   const g=a.quota&&a.quota.groups&&a.quota.groups[0];
   if(g){const bs=g.buckets.filter(b=>b.remaining!=null),low=bs.reduce((m,b)=>!m||b.remaining<m.remaining?b:m,null);
     if(low){const r=low.remaining*100;
-      return{remain:r,color:pctColor(r),lbl:Math.round(r)+'%',chip:r<=0?`<span class="chip bad">Hết quota · mở lại sau ${low.reset?until(low.reset):'?'}</span>`:''}}}
-  if(a.quota&&a.quota.error)return{remain:null,color:'var(--muted)',lbl:'!',chip:`<span class="chip bad">${esc(a.quota.error)}</span>`};
-  if(a.exhausted_until)return{remain:0,color:'var(--bad)',lbl:'0%',chip:`<span class="chip bad">Hết quota · mở lại sau ${until(a.exhausted_until)}</span>`};
-  return{remain:null,color:'var(--accent)',lbl:'?',chip:a.logged_in||a.shared?'<span class="chip">Đang lấy quota…</span>':'<span class="chip">Chưa đăng nhập</span>'};
+      return{remain:r,color:pctColor(r),lbl:Math.round(r)+'%',sub:'còn lại',est:false,chip:r<=0?`<span class="chip bad">Hết quota · mở lại sau ${low.reset?until(low.reset):'?'}</span>`:''}}}
+  if(a.quota&&a.quota.error)return{remain:null,color:'var(--muted)',lbl:'!',sub:'lỗi quota',est:false,chip:`<span class="chip bad">${esc(a.quota.error)}</span>`};
+  if(a.exhausted_until)return{remain:0,color:'var(--bad)',lbl:'0%',sub:'hết quota',est:true,chip:`<span class="chip bad">Hết quota · mở lại sau ${until(a.exhausted_until)}</span>`};
+  if(a.est){
+    if(a.est.remain!=null)return{remain:a.est.remain,color:pctColor(a.est.remain),lbl:'~'+Math.round(a.est.remain)+'%',sub:'ước lượng 5h',est:true,chip:`<span class="chip">Ước lượng 5h${a.est.tokens?' · '+fmt(a.est.tokens)+' token':' · chưa dùng'}</span>`};
+    if(a.est.tokens>0)return{remain:null,color:'var(--accent)',lbl:fmt(a.est.tokens),sub:'token 5h',est:true,chip:`<span class="chip">Ước lượng 5h · ${full(a.est.requests)} lượt</span>`};
+  }
+  return{remain:null,color:'var(--accent)',lbl:'?',sub:'chưa có quota',est:false,chip:a.logged_in||a.shared?'<span class="chip">Đang lấy quota…</span>':'<span class="chip">Chưa đăng nhập</span>'};
 }
 function qrows(a){
   const gs=a.quota&&a.quota.groups;
   if(!gs){
+    if(!agyOk()&&a.email)return '<button class="btn sm" data-login>Cài agy để xem % thật</button>';
     if(a.email&&!a.shared&&!a.logged_in)return '<button class="btn sm" data-login>Đăng nhập để xem quota</button>';
     if(a.quota&&a.quota.error)return '<button class="btn sm" data-login>Đăng nhập lại</button>';
     if((a.logged_in||a.shared)&&S.st&&(S.st.quota_fetching||!S.st.quota_last))return '<div class="qload"><span class="spinner"></span>Đang tải quota…</div>';
@@ -563,8 +575,9 @@ function tankSVG(){
 function setTank(svg,a){ // cập nhật tại chỗ để sóng không bị giật và mực nước trôi mượt
   const q=qstate(a);
   svg.style.setProperty('--w',q.color);
+  svg.classList.toggle('est',!!q.est);
   svg.classList.toggle('live',!!(a.last_active&&Date.now()/1000-a.last_active<600&&q.remain));
-  svg.querySelector('.lbl').textContent=q.lbl;svg.querySelector('.sub').textContent=q.remain==null?'chưa có quota':'còn lại';
+  svg.querySelector('.lbl').textContent=q.lbl;svg.querySelector('.sub').textContent=q.sub||(q.remain==null?'chưa có quota':'còn lại');
   requestAnimationFrame(()=>requestAnimationFrame(()=>svg.querySelector('.lvl').style.transform=`translateY(${lvlY(q.remain)}px)`));
 }
 function spark(v){const m=Math.max(1,...v),w=100/v.length;
@@ -594,6 +607,7 @@ async function setView(v,save){
 function focusQuotaHTML(a){
   const gs=a.quota&&a.quota.groups;
   if(!gs){
+    if(!agyOk()&&a.email)return '<button class="btn" data-login>Cài agy để xem % thật</button>';
     if(a.email&&!a.shared&&!a.logged_in)return '<button class="btn" data-login>Đăng nhập để xem quota</button>';
     if(a.quota&&a.quota.error)return '<button class="btn" data-login>Đăng nhập lại</button>';
     if((a.logged_in||a.shared)&&S.st&&(S.st.quota_fetching||!S.st.quota_last))return '<div class="qload"><span class="spinner"></span>Đang tải quota…</div>';
@@ -610,8 +624,9 @@ function focusHTML(a){
   const g0=a.quota&&a.quota.groups&&a.quota.groups[0];
   const low=g0?g0.buckets.filter(b=>b.remaining!=null).reduce((m,b)=>!m||b.remaining<m.remaining?b:m,null):null;
   const qSub=!a.email?'Chưa gán tài khoản':q.remain===0&&low?`Hết quota · mở lại sau ${low.reset?until(low.reset):'?'}`
-    :low&&low.reset?`Làm mới sau ${until(low.reset)}`:q.remain!=null?'Chưa sử dụng'
+    :low&&low.reset?`Làm mới sau ${until(low.reset)}`:!q.est&&q.remain!=null?'Chưa sử dụng'
     :a.quota&&a.quota.error?esc(a.quota.error):a.exhausted_until?`Hết quota · mở lại sau ${until(a.exhausted_until)}`
+    :q.est?(a.est&&a.est.tokens?`${full(a.est.requests)} lượt · ${fmt(a.est.tokens)} token trong 5h${a.est.reset?' · hồi sau '+until(a.est.reset):''}`:'Chưa dùng trong 5h qua')
     :(a.logged_in||a.shared)?'Đang lấy quota từ server…':'Chưa đăng nhập';
   const ch=a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>';
   const qRows=focusQuotaHTML(a);
@@ -619,11 +634,11 @@ function focusHTML(a){
   return `<div class="fhead"><div><div class="fname">${esc(nameOf(a))}</div>${a.email&&a.alias?`<div class="fmail">${esc(a.email)}</div>`:''}</div>${ch?`<div class="chips">${ch}</div>`:''}</div>
     <div class="fhero">
       <div class="fbox fquota">
-        <svg class="ftank${live?' live':''}" viewBox="0 0 200 140" preserveAspectRatio="none" style="--w:${q.color}">
+        <svg class="ftank${live?' live':''}${q.est?' est':''}" viewBox="0 0 200 140" preserveAspectRatio="none" style="--w:${q.color}">
           <g class="lvl" style="transform:translateY(${fLvlY(q.remain)}px)"><path class="water fw2" d="${FWAVE}"/><path class="water fw1" d="${FWAVE}"/></g>
           <g class="bub"><circle cx="48" cy="132" r="3"/><circle cx="105" cy="135" r="2.2" style="animation-delay:.9s"/><circle cx="152" cy="130" r="3.4" style="animation-delay:1.7s"/></g>
         </svg>
-        <div class="fqtxt"><div class="flbl">Quota còn lại</div><div class="fbig">${esc(q.lbl)}</div><div class="fsub">${qSub}</div></div>
+        <div class="fqtxt"><div class="flbl">${q.est?'Quota ước lượng (5h)':'Quota còn lại'}</div><div class="fbig">${esc(q.lbl)}</div><div class="fsub">${qSub}</div></div>
       </div>
       <div class="fbox ftok"><div class="flbl">Token đã dùng hôm nay</div><div class="fbig" title="${full(proc)} token">${num(k+'ft',proc,'fmt')}</div><div class="fsub">${num(k+'fr',t.requests)} lượt gọi${proc?` · Cache hit ${hit.toFixed(1)}%`:''}</div>
         <div class="fbreak"><span>Input <b title="${full(t.input)}">${fmt(t.input)}</b></span><span>Output <b title="${full(t.output)}">${fmt(t.output)}</b></span><span>Cache <b title="Read: ${full(t.cache_read)} · Write: ${full(t.cache_write)}">${fmt(cacheTot)}</b></span></div>
@@ -632,16 +647,19 @@ function focusHTML(a){
     ${qRows}
     <div class="ffoot"><span>Hoạt động: <b>${ago(a.last_active)}</b></span>${spark(a.spark)}<span class="fmore">Xem chi tiết →</span></div>`;
 }
-function bodyHTML(a){const q=qstate(a),t=a.today,k=a.email,ch=a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>';
+function bodyHTML(a){
+  const t=a.today,k=a.email;
+  const q=qstate(a),ch=a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>';
   return `<div class="name">${esc(nameOf(a))}</div>${a.email&&a.alias?`<div class="mail">${esc(a.email)}</div>`:''}
     ${ch?`<div class="chips">${ch}</div>`:''}
     ${qrows(a)}
     <div class="kv"><span>Hôm nay</span><b>${num(k+'tr',t.requests)} lượt · ${num(k+'tt',t.input+t.output+t.cache_read+t.cache_write,'fmt')} token</b></div>
-    <div class="kv"><span>Hoạt động</span><b>${ago(a.last_active)}</b></div>${spark(a.spark)}`}
+    <div class="kv"><span>Hoạt động</span><b>${ago(a.last_active)}</b></div>${spark(a.spark)}`;
+}
 function renderList(){
-  const box=$('#cards'),L=S.accounts,seen=new Set(),focus=S.view==='focus';
+  const box=$('#cards'),L=S.accounts,seen=new Set(),focus=S.view==='focus',ok=agyOk();
   box.classList.toggle('focus-grid',focus);
-  if(renderedView!==S.view){cards.clear();box.innerHTML='';renderedView=S.view}
+  if(renderedView!==S.view||renderedAgyOk!==ok){cards.clear();box.innerHTML='';renderedView=S.view;renderedAgyOk=ok}
   box.querySelectorAll('.skel,.emptybox').forEach(e=>e.remove());
   L.forEach((a,i)=>{
     let c=cards.get(a.email);
@@ -658,7 +676,9 @@ function renderList(){
     seen.add(a.email);
   });
   for(const [e,c] of cards)if(!seen.has(e)){cards.delete(e);c.el.classList.add('leave');setTimeout(()=>c.el.remove(),300)}
-  if(!L.length)box.insertAdjacentHTML('beforeend',`<div class="emptybox">Chưa có tài khoản nào.<br>Đăng nhập tài khoản Google bạn dùng cho Antigravity.<br><button class="btn primary" onclick="openLogin()"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button></div>`);
+  if(!L.length)box.insertAdjacentHTML('beforeend',ok
+    ?`<div class="emptybox">Chưa có tài khoản nào.<br>Đăng nhập tài khoản Google bạn dùng cho Antigravity.<br><button class="btn primary" onclick="openLogin()"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button></div>`
+    :`<div class="emptybox">Chưa có dữ liệu log từ Antigravity 2.0.<br>Hãy dùng Antigravity để tạo log, hoặc cài <code>agy</code> CLI để thêm tài khoản và xem % quota.<br><div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><button class="btn" onclick="$('#refresh').click()">Quét lại log</button><button class="btn primary" onclick="openLogin()">Cài agy CLI</button></div></div>`);
   const real=L.filter(a=>a.email),ex=real.filter(a=>qstate(a).remain===0).length,tr=L.reduce((s,a)=>s+a.today.requests,0);
   S.sumHTML=`<b>${real.length}</b> tài khoản${ex?` · <b style="color:var(--bad)">${ex}</b> hết quota`:''} · <b>${full(tr)}</b> lượt hôm nay`;
 }
@@ -715,9 +735,10 @@ function renderDetail(anim){
   renderChart(anim);renderTable(anim);
 }
 function renderQuota(){ // khối quota thật ở đầu màn chi tiết
-  const a=acc(),gs=a.quota&&a.quota.groups,key=JSON.stringify([a.email,gs,a.quota&&a.quota.error,a.logged_in,a.shared]);
+  const a=acc(),gs=a.quota&&a.quota.groups,ok=agyOk(),key=JSON.stringify([a.email,gs,a.quota&&a.quota.error,a.logged_in,a.shared,ok]);
   if(key===S.qkey)return;S.qkey=key;
   if(!a.email)return $('#qbox').innerHTML='';
+  if(!ok)return $('#qbox').innerHTML='<div class="qmsg">Đang hiển thị bể ước lượng 5h từ log local (chưa cài <code>agy</code> CLI). Cài <code>agy</code> 1 click để xem % quota thật.<span style="flex:1"></span><button class="btn sm primary" onclick="openLogin()">Cài agy CLI</button></div>';
   if(!gs)return $('#qbox').innerHTML=`<div class="qmsg">${a.quota&&a.quota.error?esc(a.quota.error)+'.':a.logged_in||a.shared?'<span class="spinner"></span>Đang lấy quota từ server…':'Chưa đăng nhập tài khoản này nên chưa có quota thật.'}<span style="flex:1"></span>${a.logged_in||a.shared?'':'<button class="btn sm" onclick="openLogin(acc().email)">Đăng nhập</button>'}</div>`;
   $('#qbox').innerHTML=`<div id="qpanel">${gs.map(g=>`<div><div class="gn">${esc(gname(g.name))}<span>cập nhật ${ago(a.quota.fetched)}</span></div>${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
     return `<div class="qb"><span>${WIN[b.window]||esc(b.window)}</span><div class="bar"><div style="--p:${r??0}%;background:${pctColor(r)}"></div></div><b>${r==null?'—':Math.round(r)+'%'}</b></div><div class="rs">${b.reset?'Làm mới sau '+until(b.reset)+' · '+dt(b.reset):'Chưa dùng'}</div>`}).join('')}</div>`).join('')}</div>`;
@@ -821,13 +842,34 @@ $('#form').onsubmit=async e=>{
   }catch(err){$('#dlgErr').textContent=err.message}finally{$('#save').disabled=false}
 };
 
-// ---------- đăng nhập: trình duyệt (OAuth) hoặc dán mã (agy login --no-browser)
-const L={mode:'browser',id:null,url:null,hint:'',step:'idle',timer:null};
+// ---------- đăng nhập: trình duyệt (OAuth) hoặc dán mã (agy login --no-browser), hoặc cài agy CLI
+const AGY_CMD='irm https://antigravity.google/cli/install.ps1 | iex';
+const L={mode:'browser',id:null,url:null,hint:'',step:'idle',timer:null,installing:false,installTimer:null};
 function openLogin(hint){
-  Object.assign(L,{id:null,url:null,hint:hint||'',step:'idle'});$('#lerr').textContent='';
+  Object.assign(L,{id:null,url:null,hint:hint||'',step:'idle',installing:false});$('#lerr').textContent='';
   $('#login').showModal();renderLogin();
 }
 function renderLogin(){
+  if(!agyOk()){
+    $('#login h3').textContent='Cài Antigravity CLI (agy)';
+    $('#login .sub').textContent='Cần agy CLI để đăng nhập nhiều tài khoản và xem % quota trực tiếp từ Google. Nếu không muốn cài, bạn vẫn xem được thống kê token từ log Antigravity 2.0.';
+    $('#lmode').hidden=true;$('#lclose').textContent='Để sau';
+    if(L.installing){
+      $('#lbody').innerHTML='<div class="lstate"><span class="spinner"></span>Đang tải và cài Antigravity CLI… (có thể mất 15–30 giây)</div>';
+      $('#lgo').textContent='Đang cài…';$('#lgo').disabled=true;
+    }else{
+      $('#lbody').innerHTML=`<div class="hint" style="margin-top:12px">Cài tự động ngay tại đây, hoặc chạy lệnh PowerShell sau rồi bấm <b>Kiểm tra lại</b>:</div>
+        <div class="linkbox"><input readonly value="${AGY_CMD}"><button class="btn" id="icopy">Sao chép</button></div>
+        <div class="hint" style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:12px"><a href="https://antigravity.google/docs/getting-started" target="_blank" style="color:var(--accent)">Tài liệu chính thức</a><button class="btn sm" id="lrecheck">Kiểm tra lại</button></div>`;
+      $('#lgo').textContent='Cài tự động';$('#lgo').disabled=false;
+      const ic=$('#icopy');if(ic)ic.onclick=()=>{navigator.clipboard.writeText(AGY_CMD);ic.textContent='Đã chép'};
+      const lr=$('#lrecheck');if(lr)lr.onclick=async()=>{lr.disabled=true;$('#lerr').textContent='';await loadList();if(agyOk()){localStorage.removeItem('hide_agy_warn');toast('Đã phát hiện Antigravity CLI');renderLogin()}else{$('#lerr').textContent='Vẫn chưa tìm thấy agy.exe';lr.disabled=false}};
+    }
+    return;
+  }
+  $('#login h3').textContent='Thêm tài khoản';
+  $('#login .sub').textContent='Đăng nhập Google qua CLI chính thức của Antigravity để xem quota thật. Mỗi tài khoản có phiên riêng, không ảnh hưởng tài khoản đang dùng trong IDE.';
+  $('#lmode').hidden=false;$('#lclose').textContent='Đóng';
   document.querySelectorAll('#lmode button').forEach(b=>{b.classList.toggle('on',b.dataset.mode===L.mode);b.disabled=L.step!=='idle'});
   requestAnimationFrame(()=>slide($('#lmode'),'button','.pill'));
   const hint=`<label style="display:block;font-size:12px;color:var(--muted);margin:14px 0 5px">Email <span style="opacity:.7">(không bắt buộc)</span></label>
@@ -851,8 +893,31 @@ function renderLogin(){
   const i=$('#lcode');if(i){i.focus();i.onkeydown=e=>{if(e.key==='Enter')$('#lgo').click()}}
 }
 $('#lmode').onclick=e=>{const b=e.target.closest('[data-mode]');if(b&&L.step==='idle'){L.mode=b.dataset.mode;renderLogin()}};
+function pollInstall(){
+  clearTimeout(L.installTimer);
+  L.installTimer=setTimeout(async()=>{
+    try{
+      const r=await api('/api/agy/install');
+      if(r.state==='running'&&!r.agy_ok)return pollInstall();
+      L.installing=false;
+      if(r.agy_ok||r.state==='done'){localStorage.removeItem('hide_agy_warn');await loadList();toast('Đã cài Antigravity CLI');renderLogin()}
+      else{$('#lerr').textContent=r.error||'Cài đặt Antigravity CLI thất bại';renderLogin()}
+    }catch(e){L.installing=false;$('#lerr').textContent=e.message;renderLogin()}
+  },1200);
+}
 $('#lgo').onclick=async()=>{
   $('#lerr').textContent='';
+  if(!agyOk()){
+    if(L.installing)return;
+    L.installing=true;renderLogin();
+    try{
+      const r=await post('/api/agy/install');
+      if(r.agy_ok||r.state==='done'){L.installing=false;localStorage.removeItem('hide_agy_warn');await loadList();toast('Đã cài Antigravity CLI');renderLogin()}
+      else if(r.state==='error'){L.installing=false;$('#lerr').textContent=r.error;renderLogin()}
+      else pollInstall();
+    }catch(err){L.installing=false;$('#lerr').textContent=err.message;renderLogin()}
+    return;
+  }
   if(L.step==='done')return $('#login').close();
   try{
     if(L.step==='idle'){
@@ -882,7 +947,9 @@ function poll(){
   },1200);
 }
 $('#lclose').onclick=()=>$('#login').close();
-$('#login').addEventListener('close',()=>{clearTimeout(L.timer);if(L.id){post('/api/login/cancel',{id:L.id});L.id=null}});
+$('#login').addEventListener('close',()=>{clearTimeout(L.timer);clearTimeout(L.installTimer);L.installing=false;if(L.id){post('/api/login/cancel',{id:L.id});L.id=null}});
+$('#warnInstall').onclick=()=>openLogin();
+$('#warnHide').onclick=()=>{localStorage.hide_agy_warn='1';$('#agyWarn').hidden=true};
 $('#hide').onclick=async()=>{
   const a=editing;$('#dlg').close();await post('/api/account-settings',{email:a.email,hidden:true});
   if(S.cur===a.email)$('#back').click();
@@ -913,7 +980,7 @@ function setSummary(){
   const st=S.st||{},now=Date.now()/1000,tv=$('#topVer');
   if(tv&&st.version){tv.textContent='v'+st.version;tv.hidden=false}
   renderSys(st.sys);
-  $('#agyWarn').hidden=st.agy_ok!==false;
+  $('#agyWarn').hidden=st.agy_ok!==false||localStorage.hide_agy_warn==='1';
   const busy=st.scanning||st.quota_fetching;
   const msg=st.scanning?`Đang quét ${st.done}/${st.total}…`:st.quota_fetching?(st.quota_total?`Đang cập nhật quota (${st.quota_done}/${st.quota_total})…`:'Đang cập nhật quota…'):(S.sumHTML||'');
   $('#autoBtn').title=st.quota_last?`Quota cập nhật ${ago(st.quota_last)}${st.quota_next?' · lần tới sau '+dur(Math.max(st.quota_next-now,0)):' · tự động: tắt'}`:'Tự động hỏi lại quota từ server';

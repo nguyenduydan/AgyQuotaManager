@@ -41,10 +41,18 @@ WARN_CHOICES = (0, 10, 15, 20)
 UI_VIEWS = ("classic", "focus")
 AUTOSTART_KEY = r"Software\Microsoft\Windows\CurrentVersion\Run"
 AUTOSTART_NAME = "AgyQuota"
-AGY = shutil.which("agy") or os.path.join(os.environ.get("LOCALAPPDATA", ""), "agy", "bin", "agy.exe")
+AGY_DEFAULT = os.path.join(os.environ.get("LOCALAPPDATA", ""), "agy", "bin", "agy.exe")
+AGY_INSTALL_CMD = "irm https://antigravity.google/cli/install.ps1 | iex"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 REFRESH_CHOICES = (0, 1, 2, 5, 10, 15, 30, 60)  # phut giua 2 lan hoi quota tu server, 0 = tat
 REFRESH_DEFAULT = 5
+
+
+def find_agy():
+    return shutil.which("agy") or (AGY_DEFAULT if os.path.exists(AGY_DEFAULT) else None)
+
+
+AGY = find_agy() or AGY_DEFAULT
 
 # ---------------------------------------------------------------- protobuf thô
 def _varint(b, i):
@@ -508,9 +516,12 @@ def _profile_env(profile=None):
 
 
 def run_agy(args, profile=None, timeout=60):
+    exe = find_agy()
+    if not exe:
+        raise FileNotFoundError("Chưa cài Antigravity CLI (agy).")
     env = _profile_env(profile)
     log = os.path.join(profile or DATA, "agy.log")  # khong ghi vao ~/.gemini de khong lam nhieu log
-    return subprocess.run([AGY, "--log-file", log, *args], env=env, capture_output=True, text=True,
+    return subprocess.run([exe, "--log-file", log, *args], env=env, capture_output=True, text=True,
                           encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
 
 
@@ -582,6 +593,11 @@ def save_quota_cache():
 
 
 def refresh_quotas():
+    if not find_agy():
+        shared["email"] = None
+        quota_clock.update(done=0, total=0)
+        update_tray_tip()
+        return
     targets = {e: os.path.join(PROFILES, a["profile"]) for e, a in load_settings()["accounts"].items()
                if a.get("profile") and os.path.isdir(os.path.join(PROFILES, a["profile"]))}
     quota_clock.update(done=0, total=len(targets))
@@ -706,13 +722,20 @@ def safe_rmtree(path):
 
 
 def start_login(mode):
+    exe = find_agy()
+    if not exe:
+        raise FileNotFoundError("Chưa cài Antigravity CLI (agy).")
     lid = os.urandom(8).hex()
     prof = os.path.join(PROFILES, "pending-" + lid)
     os.makedirs(prof, exist_ok=True)
     env = _profile_env(prof)
-    args = [AGY, "--log-file", os.path.join(prof, "agy.log"), "login"] + (["--no-browser"] if mode == "code" else [])
-    p = subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    args = [exe, "--log-file", os.path.join(prof, "agy.log"), "login"] + (["--no-browser"] if mode == "code" else [])
+    try:
+        p = subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+    except OSError:
+        safe_rmtree(prof)
+        raise
     s = logins[lid] = {"proc": p, "profile": prof, "url": None, "state": "waiting", "email": None,
                        "error": None, "started": time.time()}
     threading.Thread(target=_watch_login, args=(s,), daemon=True).start()
@@ -774,6 +797,52 @@ def logout(email):
     quota.pop(email, None)
 
 
+_agy_install_lock = threading.Lock()
+agy_install_state = {"state": "idle", "error": None}
+
+
+def _run_agy_install():
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", AGY_INSTALL_CMD],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, creationflags=NO_WINDOW,
+        )
+        ok = bool(find_agy())
+        with _agy_install_lock:
+            if ok:
+                agy_install_state.update(state="done", error=None)
+            else:
+                out = (r.stderr or r.stdout or "").strip().splitlines()
+                msg = (out[-1] if out else "Cài đặt Antigravity CLI thất bại")[:200]
+                agy_install_state.update(state="error", error=msg)
+        if ok:
+            quota_now.set()
+    except Exception as e:
+        log_error(f"agy install error: {e}", exc=e)
+        with _agy_install_lock:
+            agy_install_state.update(state="error", error=str(e)[:200])
+
+
+def start_agy_install():
+    if find_agy():
+        with _agy_install_lock:
+            agy_install_state.update(state="done", error=None)
+        return {"state": "done", "error": None, "agy_ok": True}
+    if sys.platform != "win32":
+        return {"state": "error", "error": "Chỉ hỗ trợ cài tự động trên Windows.", "agy_ok": False}
+    with _agy_install_lock:
+        if agy_install_state["state"] == "running":
+            return {**agy_install_state, "agy_ok": False}
+        agy_install_state.update(state="running", error=None)
+    threading.Thread(target=_run_agy_install, daemon=True).start()
+    return {"state": "running", "error": None, "agy_ok": False}
+
+
+def get_agy_install():
+    with _agy_install_lock:
+        return {**agy_install_state, "agy_ok": bool(find_agy())}
+
+
 # ---------------------------------------------------------------- truy van
 _titles = {"t": 0, "v": {}}
 
@@ -800,38 +869,74 @@ def range_bounds(rng, tz, now):
 TOTALS = ("SELECT COUNT(*), COALESCE(SUM(inp),0), COALESCE(SUM(out),0), COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), "
           "MAX(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?")
 TOTAL_KEYS = ("requests", "input", "output", "cache_write", "cache_read", "last")
+WIN_5H = 5 * 3600
+
+
+def estimate_5h(conn, email, now, exhausted_until):
+    reqs, tokens, oldest = conn.execute(
+        "SELECT COUNT(*), COALESCE(SUM(inp+out+cw+cr),0), MIN(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?",
+        (email, now - WIN_5H, now + 1),
+    ).fetchone()
+    caps = [
+        conn.execute(
+            "SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?",
+            (email, ex_ts - WIN_5H, ex_ts),
+        ).fetchone()[0]
+        for (ex_ts,) in conn.execute("SELECT ts FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 5", (email,))
+    ]
+    cap = max((v for v in caps if v > 0), default=None)
+    active_ex = exhausted_until if exhausted_until and exhausted_until > now else None
+    if active_ex:
+        remain = 0
+    elif cap:
+        remain = max(1, min(100, round((1 - tokens / cap) * 100)))
+    elif tokens == 0:
+        remain = 100
+    else:
+        remain = None
+    return {
+        "remain": remain,
+        "tokens": tokens,
+        "requests": reqs,
+        "cap": cap,
+        "calibrated": bool(cap),
+        "reset": active_ex or (oldest + WIN_5H if oldest else None),
+    }
 
 
 def accounts(tz):
     now = int(time.time())
     today, _ = range_bounds("today", tz, now)
+    week_start, _ = range_bounds("7d", tz, now)
     cfg = load_settings()["accounts"]
     c = db()
     try:
         emails = {r[0] for r in c.execute("SELECT acct FROM gen GROUP BY acct UNION SELECT email FROM auth")}
         emails |= set(cfg) | set(quota)
-        emails = [e for e in emails if not cfg.get(e, {}).get("hidden")]
+        emails = [e for e in emails if e and not cfg.get(e, {}).get("hidden")]
         cur = {s: (c.execute("SELECT email FROM auth WHERE src=? ORDER BY ts DESC LIMIT 1", (s,)).fetchone() or [None])[0]
                for s in ("ide", "cli")}
         res = []
         for e in emails:
             s = {**DEFAULT_ACCOUNT, **cfg.get(e, {})}
             t = dict(zip(TOTAL_KEYS, c.execute(TOTALS, (e, today, now + 1)).fetchone()))
+            w = dict(zip(TOTAL_KEYS, c.execute(TOTALS, (e, week_start, now + 1)).fetchone()))
             last = c.execute("SELECT MAX(ts) FROM gen WHERE acct=?", (e,)).fetchone()[0]
             ex = c.execute("SELECT ts, reset FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 1", (e,)).fetchone()
+            ex_until = ex[1] if ex and ex[1] > now else None
             spark = [0] * 24
             for h, n in c.execute("SELECT (?-ts)/3600, COUNT(*) FROM gen WHERE acct=? AND ts>? GROUP BY 1",
                                   (now, e, now - 86400)):
                 spark[23 - min(23, h)] = n
             res.append({
                 "email": e, "alias": s["alias"], "current": [k.upper() for k, v in cur.items() if v == e],
-                "today": t, "last_active": last, "quota": quota.get(e),
+                "today": t, "week": w, "last_active": last, "quota": quota.get(e),
+                "est": estimate_5h(c, e, now, ex_until),
                 "logged_in": bool(s.get("profile")), "shared": shared["email"] == e,
-                "exhausted_until": ex[1] if ex and ex[1] > now else None,
+                "exhausted_until": ex_until,
                 "last_exhausted": ex[0] if ex else None, "spark": spark,
             })
-        # tai khoan dang dung truoc, roi theo hoat dong gan nhat; "khong xac dinh" cuoi cung
-        res.sort(key=lambda a: (a["email"] == "", not a["current"], -(a["last_active"] or 0)))
+        res.sort(key=lambda a: (not a["current"], -(a["last_active"] or 0)))
         return res
     finally:
         c.close()
@@ -941,7 +1046,7 @@ class Handler(BaseHTTPRequestHandler):
                     st = dict(status)
                 st.update(refresh_minutes=refresh_minutes(), quota_last=quota_clock["last"], quota_next=quota_clock["next"],
                           quota_fetching=quota_clock["fetching"], quota_done=quota_clock["done"], quota_total=quota_clock["total"],
-                          sys=app_metrics(), version=APP_VERSION, agy_ok=os.path.exists(AGY),
+                          sys=app_metrics(), version=APP_VERSION, agy_ok=bool(find_agy()),
                           prefs=app_prefs(), hidden_accounts=hidden_accounts(), data_dir=DATA)
                 return self._send(200, {"accounts": accounts(tz), "status": st})
             if u.path == "/api/account":
@@ -956,6 +1061,8 @@ class Handler(BaseHTTPRequestHandler):
                 if s["state"] != "waiting":
                     logins.pop(qs["id"], None)
                 return self._send(200, {k: s[k] for k in ("state", "email", "error", "url")})
+            if u.path == "/api/agy/install":
+                return self._send(200, get_agy_install())
             if u.path == "/api/export.csv":
                 return self._send(200, export_csv(email, rng, tz), "text/csv; charset=utf-8",
                                   {"Content-Disposition": 'attachment; filename="agyquota-%s.csv"' % rng})
@@ -989,6 +1096,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, {"ok": True})
             if path == "/api/login/start":
                 return self._send(200, start_login("code" if body.get("mode") == "code" else "browser"))
+            if path == "/api/agy/install":
+                return self._send(200, start_agy_install())
             if path == "/api/login/code":
                 submit_code(str(body.get("id", "")), body.get("code", ""))
                 return self._send(200, {"ok": True})
