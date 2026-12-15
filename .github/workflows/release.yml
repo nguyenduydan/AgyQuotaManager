@@ -1,0 +1,75 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Resolve and verify version
+        id: ver
+        shell: pwsh
+        run: |
+          $appVersion = python -c "import sys; sys.path.insert(0, 'app'); import agyquota; print(agyquota.APP_VERSION)"
+          $appVersion = $appVersion.Trim()
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+            if ($tag -ne "v$appVersion") {
+              Write-Error "Tag '$tag' khong khop APP_VERSION 'v$appVersion' trong app/agyquota.py"
+              exit 1
+            }
+          } else {
+            $tag = "v$appVersion"
+          }
+          "version=$appVersion" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+
+      - name: Build AgyQuota.exe and release package
+        shell: pwsh
+        run: python scripts/build_release.py
+
+      - name: Run unit tests
+        shell: pwsh
+        run: python -m unittest discover -s tests -v
+
+      - name: Generate SHA256 checksum
+        shell: pwsh
+        run: |
+          $zipName = "AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
+          $zipPath = "dist/$zipName"
+          if (-not (Test-Path $zipPath)) {
+            Write-Error "Khong tim thay $zipPath"
+            exit 1
+          }
+          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  $zipName" | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $zipPath = "dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
+          $sumPath = "dist/SHA256SUMS.txt"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag $zipPath $sumPath --clobber
+          } else {
+            gh release create $tag $zipPath $sumPath --title "Agy Quota $tag" --generate-notes
+          }

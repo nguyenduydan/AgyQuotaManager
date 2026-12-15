@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Check Python and inline JS syntax
+        shell: pwsh
+        run: |
+          python -m py_compile app/agyquota.py scripts/build_release.py tests/test_agyquota.py
+          python -c "import re, subprocess, tempfile, os; s=open('app/web/index.html', encoding='utf-8').read(); m=re.search(r'<script>(.*)</script>', s, re.S); f=tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8'); f.write(m.group(1)); f.close(); r=subprocess.run(['node', '--check', f.name], capture_output=True, text=True); os.unlink(f.name); print(r.stdout or r.stderr or 'JS syntax OK'); exit(r.returncode)"
+
+      - name: Build AgyQuota.exe and release package
+        shell: pwsh
+        run: python scripts/build_release.py
+
+      - name: Run unit tests
+        shell: pwsh
+        run: python -m unittest discover -s tests -v
+
+      - name: Upload release zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AgyQuota-win-zip
+          path: dist/AgyQuota-*-win.zip
+          retention-days: 7
