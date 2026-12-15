@@ -40,7 +40,7 @@ python scripts/build_release.py
 ```
 File phát hành sạch (không chứa thư mục `data/` cá nhân) sẽ được tạo tại `dist/AgyQuota-v<version>-win.zip`.
 
-Việc tăng version và phát hành bản mới được tự động hoá qua **Conventional Commits + `release-please`** (xem quy tắc viết commit tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md)).
+Phát hành bản mới thủ công tại GitHub **Actions → Release → Run workflow** (hoặc `python scripts/bump_version.py auto --push`) — xem quy tắc commit tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md).
 
 ## Bảo mật dữ liệu
 

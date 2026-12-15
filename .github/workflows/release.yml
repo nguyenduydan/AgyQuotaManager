@@ -2,67 +2,60 @@ name: Release
 
 on:
   push:
-    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
-
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+    inputs:
+      bump:
+        description: 'Tăng version trước khi release (auto = đọc từ Conventional Commits)'
+        required: false
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
+          - none
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
-  release-please:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    outputs:
-      release_created: ${{ steps.rp.outputs.release_created }}
-      tag_name: ${{ steps.rp.outputs.tag_name }}
-      version: ${{ steps.rp.outputs.version }}
-    steps:
-      - uses: googleapis/release-please-action@v4
-        id: rp
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          config-file: release-please-config.json
-          manifest-file: .release-please-manifest.json
-
-  package-windows:
-    needs: [release-please]
-    if: always() && (needs.release-please.outputs.release_created == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
+  release:
     runs-on: windows-latest
-    permissions:
-      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          ref: ${{ needs.release-please.outputs.tag_name || github.ref }}
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
+      - name: Auto-bump version
+        if: github.event_name == 'workflow_dispatch' && inputs.bump != 'none'
+        shell: pwsh
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          python scripts/bump_version.py ${{ inputs.bump }} --push
+
       - name: Resolve and verify version
         id: ver
         shell: pwsh
         run: |
           $appVersion = (python -c "import sys; sys.path.insert(0, 'app'); import agyquota; print(agyquota.APP_VERSION)").Trim()
-          $tag = if ("${{ needs.release-please.outputs.tag_name }}") {
-            "${{ needs.release-please.outputs.tag_name }}"
-          } elseif ("${{ github.ref_type }}" -eq "tag") {
-            "${{ github.ref_name }}"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+            if ($tag -ne "v$appVersion") {
+              Write-Error "Tag '$tag' khong khop APP_VERSION 'v$appVersion' trong app/agyquota.py"
+              exit 1
+            }
           } else {
-            "v$appVersion"
-          }
-          if ($tag -ne "v$appVersion") {
-            Write-Error "Tag '$tag' khong khop APP_VERSION 'v$appVersion' trong app/agyquota.py"
-            exit 1
+            $tag = "v$appVersion"
           }
           "version=$appVersion" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT

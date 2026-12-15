@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import agyquota as A
 import build_release
+import bump_version
 
 LOG = """\
 I1231 23:59:00.000000 1 server.go:1432] Created conversation 11111111-1111-1111-1111-111111111111 (backend=X)
@@ -182,8 +183,6 @@ class AppSettingsAndRelease(unittest.TestCase):
 
     def test_version_consistency(self):
         self.assertRegex(A.APP_VERSION, r"^\d+\.\d+\.\d+$")
-        with open(os.path.join(ROOT, ".release-please-manifest.json"), encoding="utf-8") as f:
-            self.assertEqual(json.load(f).get("."), A.APP_VERSION)
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:
             cl = f.read()
         m = re.search(rf"^## \[?{re.escape(A.APP_VERSION)}\]?(?:\([^\n]*\))?[^\n]*\n(.*?)(?=^## |\Z)", cl, re.M | re.S)
@@ -194,6 +193,19 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertNotIn("st.version||'1.0.0'", html)
         exe_out = build_release.build_exe(os.path.join(self.tmp, "AgyQuota_test.exe"))
         self.assertTrue(os.path.exists(exe_out))
+
+    def test_bump_version_helpers(self):
+        self.assertEqual(bump_version.next_version("1.0.0", "patch"), "1.0.1")
+        self.assertEqual(bump_version.next_version("1.0.9", "minor"), "1.1.0")
+        self.assertEqual(bump_version.next_version("1.2.3", "major"), "2.0.0")
+        with self.assertRaises(ValueError):
+            bump_version.next_version("1.0.0", "invalid")
+        self.assertEqual(bump_version.infer_part(["fix: a", "docs: b"]), "patch")
+        self.assertEqual(bump_version.infer_part(["fix: a", "feat(ui): b"]), "minor")
+        self.assertEqual(bump_version.infer_part(["feat!: breaking"]), "major")
+        cl = bump_version.insert_changelog("# Changelog\n\n## [1.0.0] - 2026-12-15\n- Init\n", "1.0.1", "2026-12-16", ["fix: bug"])
+        self.assertLess(cl.index("## [1.0.1] - 2026-12-16"), cl.index("## [1.0.0] - 2026-12-15"))
+        self.assertIn("AgyQuota-v1.0.1-win.zip", cl)
 
 
 if __name__ == "__main__":
