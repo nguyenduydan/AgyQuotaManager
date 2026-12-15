@@ -1,0 +1,20 @@
+# Changelog
+
+Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
+
+## [1.0.0] - 2026-12-15
+
+### Tính năng chính
+- **Theo dõi quota thực tế nhiều tài khoản:** Lấy trực tiếp từ `agy usage --json` với profile cô lập cho từng tài khoản trong `data/profiles/`, không ảnh hưởng phiên IDE đang dùng.
+- **Hai chế độ giao diện (Gọn & Tập trung):**
+  - **Gọn:** Hiển thị nhiều tài khoản dạng thẻ nhỏ gọn kèm bể nước chuyển động.
+  - **Tập trung:** Bể nước `%` lớn rõ ràng, hiển thị nổi bật tổng token đã dùng hôm nay (tách `Input` / `Output` / `Cache`, tỉ lệ `Cache hit`) và thanh tiến trình dày cho từng nhóm model (`Gemini`, `Claude & GPT`).
+  - Lựa chọn giao diện được lưu tự động vào cài đặt cá nhân (`data/settings.json`).
+- **Thống kê chi tiết từ log local:** Đếm lượt gọi, token xử lý, cache hit rate, biểu đồ theo giờ / ngày / tuần, bảng log & model, xuất `CSV`.
+- **Cửa sổ desktop WebView2 tích hợp:** Chạy trực tiếp từ `AgyQuota.exe` với icon chính chủ trên Taskbar, dark titlebar và menu chuột phải tuỳ chỉnh.
+- **System Tray Windows:** Tooltip `%` quota các tài khoản, thông báo khi quota xuống thấp / hết / hồi lại, tùy chọn đóng cửa sổ ẩn xuống Tray và khởi động cùng Windows.
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.0.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+3. Đối chiếu mã kiểm tra trong `SHA256SUMS.txt` nếu cần xác minh toàn vẹn file.

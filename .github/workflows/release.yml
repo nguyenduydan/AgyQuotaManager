@@ -59,6 +59,11 @@ jobs:
           $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
           "$hash  $zipName" | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
 
+      - name: Extract release notes
+        shell: pwsh
+        run: |
+          python -c "import os, re; ver = '${{ steps.ver.outputs.version }}'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)', txt, re.M | re.S); notes = m.group(1).strip() if m else ''; (open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes + '\n') if notes else None)"
+
       - name: Publish GitHub Release
         shell: pwsh
         env:
@@ -67,9 +72,18 @@ jobs:
           $tag = "${{ steps.ver.outputs.tag }}"
           $zipPath = "dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
           $sumPath = "dist/SHA256SUMS.txt"
+          $notesPath = "dist/RELEASE_NOTES.md"
+          $hasNotes = Test-Path $notesPath
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
+            if ($hasNotes) {
+              gh release edit $tag --title "Agy Quota $tag" --notes-file $notesPath
+            }
             gh release upload $tag $zipPath $sumPath --clobber
           } else {
-            gh release create $tag $zipPath $sumPath --title "Agy Quota $tag" --generate-notes
+            if ($hasNotes) {
+              gh release create $tag $zipPath $sumPath --title "Agy Quota $tag" --notes-file $notesPath
+            } else {
+              gh release create $tag $zipPath $sumPath --title "Agy Quota $tag" --generate-notes
+            }
           }
