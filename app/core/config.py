@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import traceback
 from typing import Any, Callable, Optional
 
@@ -78,7 +79,7 @@ class AppConfig:
             quota_cache_path=os.path.join(data, "quota_cache.json"),
             app_icon_path=os.path.join(data, "app.ico"),
             log_dir=log_dir,
-            app_log_path=os.path.join(log_dir, "error.txt"),
+            app_log_path=os.path.join(log_dir, f"app_{datetime.now().strftime('%Y-%m-%d_%H-%M-%S')}.log"),
             gemini_dir=os.path.join(os.path.expanduser("~"), ".gemini"),
             app_storage_path=os.path.join(os.environ.get("APPDATA", ""), "Antigravity", "app_storage.json"),
             agy_default=os.path.join(os.environ.get("LOCALAPPDATA", ""), "agy", "bin", "agy.exe"),
@@ -87,14 +88,42 @@ class AppConfig:
 
 
 class ErrorLogger:
-    """Ghi log lỗi xoay vòng ra file log/error.txt với fallback LOCALAPPDATA."""
+    """Ghi log theo ngày/phiên mở app ra thư mục log/ với xoay vòng và dọn file cũ."""
 
-    def __init__(self, log_dir: str, app_log_path: str) -> None:
+    def __init__(self, log_dir: str, app_log_path: str, max_files: int = 30, max_days: int = 14) -> None:
         self.log_dir = log_dir
         self.app_log_path = app_log_path
+        self.max_files = max_files
+        self.max_days = max_days
+        self._pruned = False
         self._lock = threading.Lock()
         self._orig_sys_excepthook = sys.excepthook
         self._orig_threading_excepthook = getattr(threading, "excepthook", None)
+
+    def _prune_old_logs(self) -> None:
+        if self._pruned or not os.path.isdir(self.log_dir):
+            return
+        self._pruned = True
+        cutoff = time.time() - self.max_days * 86400
+        cur_name = os.path.basename(self.app_log_path)
+        files: list[tuple[float, str]] = []
+        try:
+            for name in os.listdir(self.log_dir):
+                if not (name.startswith("app_") and name.endswith(".log")) or name == cur_name:
+                    continue
+                p = os.path.join(self.log_dir, name)
+                if not os.path.isfile(p):
+                    continue
+                mtime = os.path.getmtime(p)
+                if mtime < cutoff:
+                    os.unlink(p)
+                else:
+                    files.append((mtime, p))
+            files.sort(reverse=True)
+            for _, p in files[max(0, self.max_files - 1):]:
+                os.unlink(p)
+        except OSError:
+            pass
 
     @staticmethod
     def _write_log_file(path: str, entry: str) -> None:
@@ -108,8 +137,8 @@ class ErrorLogger:
         with open(path, "a", encoding="utf-8") as f:
             f.write(entry)
 
-    def write(self, msg: str, exc: Any = None) -> Optional[str]:
-        """Ghi một dòng lỗi kèm traceback (nếu có) và trả về đường dẫn file đã ghi."""
+    def write(self, msg: str, exc: Any = None, level: str = "ERROR", tag: str = "app") -> Optional[str]:
+        """Ghi một dòng log kèm traceback (nếu có) và trả về đường dẫn file đã ghi."""
         ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         detail = ""
         if exc is True:
@@ -120,9 +149,12 @@ class ErrorLogger:
             tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).strip()
             if tb:
                 detail = "\n" + tb
-        entry = f"[{ts}] [app] {msg}{detail}\n"
-        fallback = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "AgyQuota", "log", "error.txt")
+        prefix = f"[{ts}] [{tag}]" if level == "ERROR" else f"[{ts}] [{level}] [{tag}]"
+        entry = f"{prefix} {msg}{detail}\n"
+        fallback_name = os.path.basename(self.app_log_path) or "error.txt"
+        fallback = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "AgyQuota", "log", fallback_name)
         with self._lock:
+            self._prune_old_logs()
             for path in (self.app_log_path, fallback):
                 try:
                     self._write_log_file(path, entry)

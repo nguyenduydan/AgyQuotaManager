@@ -331,6 +331,43 @@ class ErrorLogging(unittest.TestCase):
         with open(self.app_log, encoding="utf-8") as f:
             self.assertIn("sau xoay vong", f.read())
 
+    def test_session_log_filename_and_prune(self):
+        cfg = AppConfig.from_base(os.path.join(self.tmp, "app"), "1.4.0")
+        self.assertRegex(os.path.basename(cfg.app_log_path), r"^app_\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}\.log$")
+        os.makedirs(self.log_dir, exist_ok=True)
+        now = time.time()
+        for i in range(5):
+            p = os.path.join(self.log_dir, f"app_2026-01-0{i + 1}_00-00-00.log")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write("old")
+            os.utime(p, (now - 60 + i, now - 60 + i))
+        cur_log = os.path.join(self.log_dir, "app_2026-12-15_16-00-00.log")
+        logger = ErrorLogger(self.log_dir, cur_log, max_files=2, max_days=3650)
+        logger.write("bat dau phien", level="INFO", tag="session")
+        rem = [n for n in os.listdir(self.log_dir) if n.startswith("app_")]
+        self.assertEqual(len(rem), 2)
+        with open(cur_log, encoding="utf-8") as f:
+            self.assertIn("[INFO] [session] bat dau phien", f.read())
+
+    @unittest.skipUnless(sys.platform == "win32", "Windows only")
+    def test_cmd_watch_logs_spawned_cmd(self):
+        from core.agy_cli import HiddenProcessRunner
+        cur_log = os.path.join(self.log_dir, "app_2026-12-15_16-00-00.log")
+        logger = ErrorLogger(self.log_dir, cur_log)
+        runner = HiddenProcessRunner(logger)
+        try:
+            r = runner.run(
+                [sys.executable, "-c", "import subprocess, time; p = subprocess.Popen(['cmd.exe', '/c', 'ping -n 2 127.0.0.1 >nul']); p.wait()"],
+                timeout=10,
+            )
+            self.assertEqual(r.returncode, 0)
+        finally:
+            runner.close_desktop()
+        with open(cur_log, encoding="utf-8") as f:
+            txt = f.read()
+        self.assertIn("[WARN] [cmd-watch]", txt)
+        self.assertIn("cmd.exe", txt)
+
 
 class TokenModeAndUnassigned(unittest.TestCase):
     def setUp(self):

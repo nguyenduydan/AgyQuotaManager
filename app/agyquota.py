@@ -39,7 +39,7 @@ class AgyQuotaApp:
         self.settings = SettingsStore(self.config, self.logger)
         self.db = UsageDatabase(self.config.db_path, self.config.gemini_dir, self.config.app_storage_path)
         self.metrics = SystemMetrics(self.config.db_path)
-        self.runner = HiddenProcessRunner()
+        self.runner = HiddenProcessRunner(self.logger)
         self.agy = AgyClient(self.config, self.runner)
         self.scanner = LogScanner(self.db, self.logger, on_trim=self.metrics.trim_memory)
         self.windows = WindowManager(self.config, self.settings, self.logger)
@@ -168,6 +168,7 @@ class AgyQuotaApp:
 
         self.port = srv.server_address[1]
         url = f"http://127.0.0.1:{self.port}"
+        self.logger.write(f"Khởi động AgyQuota v{self.config.app_version} (PID {os.getpid()})", level="INFO", tag="session")
         self.logins.cleanup_pending()
 
         threading.Thread(target=self.scanner.run_loop, daemon=True).start()

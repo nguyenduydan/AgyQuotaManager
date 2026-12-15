@@ -61,13 +61,35 @@ if sys.platform == "win32":
     class _PI(ctypes.Structure):
         _fields_ = [("hProcess", _w.HANDLE), ("hThread", _w.HANDLE), ("dwProcessId", _w.DWORD), ("dwThreadId", _w.DWORD)]
 
+    class _PE32(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", _w.DWORD), ("cntUsage", _w.DWORD), ("th32ProcessID", _w.DWORD),
+            ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)), ("th32ModuleID", _w.DWORD),
+            ("cntThreads", _w.DWORD), ("th32ParentProcessID", _w.DWORD), ("pcPriClassBase", _w.LONG),
+            ("dwFlags", _w.DWORD), ("szExeFile", _w.WCHAR * 260),
+        ]
+
+    _WNDENUMPROC = ctypes.WINFUNCTYPE(_w.BOOL, _w.HWND, _w.LPARAM)
+
     _u32 = ctypes.windll.user32
     _u32.CreateDesktopW.argtypes = [_w.LPCWSTR, _w.LPCWSTR, _w.LPVOID, _w.DWORD, _w.DWORD, _w.LPVOID]
     _u32.CreateDesktopW.restype = _w.HANDLE
     _u32.CloseDesktop.argtypes = [_w.HANDLE]
     _u32.CloseDesktop.restype = _w.BOOL
+    _u32.EnumWindows.argtypes = [_WNDENUMPROC, _w.LPARAM]
+    _u32.EnumWindows.restype = _w.BOOL
+    _u32.GetWindowThreadProcessId.argtypes = [_w.HWND, ctypes.POINTER(_w.DWORD)]
+    _u32.GetWindowThreadProcessId.restype = _w.DWORD
+    _u32.IsWindowVisible.argtypes = [_w.HWND]
+    _u32.IsWindowVisible.restype = _w.BOOL
 
     _k32 = ctypes.windll.kernel32
+    _k32.CreateToolhelp32Snapshot.argtypes = [_w.DWORD, _w.DWORD]
+    _k32.CreateToolhelp32Snapshot.restype = _w.HANDLE
+    _k32.Process32FirstW.argtypes = [_w.HANDLE, ctypes.POINTER(_PE32)]
+    _k32.Process32FirstW.restype = _w.BOOL
+    _k32.Process32NextW.argtypes = [_w.HANDLE, ctypes.POINTER(_PE32)]
+    _k32.Process32NextW.restype = _w.BOOL
     _k32.CreatePipe.argtypes = [ctypes.POINTER(_w.HANDLE), ctypes.POINTER(_w.HANDLE), ctypes.POINTER(_SA), _w.DWORD]
     _k32.CreatePipe.restype = _w.BOOL
     _k32.SetHandleInformation.argtypes = [_w.HANDLE, _w.DWORD, _w.DWORD]
@@ -87,10 +109,62 @@ if sys.platform == "win32":
     _k32.CloseHandle.restype = _w.BOOL
 
 
+_CONSOLE_WATCH_EXES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe"})
+
+
+def _inspect_console_children(root_pid: int) -> list[str]:
+    """Kiểm tra tiến trình con/cháu của root_pid có bật cmd/terminal hay cửa sổ hiển thị không."""
+    if sys.platform != "win32" or not root_pid:
+        return []
+    snap = _k32.CreateToolhelp32Snapshot(0x00000002, 0)
+    if not snap or snap == _w.HANDLE(-1).value:
+        return []
+    children_of: dict[int, list[tuple[int, str]]] = {}
+    try:
+        pe = _PE32()
+        pe.dwSize = ctypes.sizeof(pe)
+        if _k32.Process32FirstW(snap, ctypes.byref(pe)):
+            while True:
+                children_of.setdefault(pe.th32ParentProcessID, []).append((pe.th32ProcessID, pe.szExeFile))
+                if not _k32.Process32NextW(snap, ctypes.byref(pe)):
+                    break
+    finally:
+        _k32.CloseHandle(snap)
+
+    descendants: dict[int, str] = {}
+    stack = [root_pid]
+    while stack:
+        cur = stack.pop()
+        for c_pid, exe in children_of.get(cur, ()):
+            if c_pid not in descendants:
+                descendants[c_pid] = exe
+                stack.append(c_pid)
+
+    hits: list[str] = [
+        f"{exe}(PID {pid})" for pid, exe in descendants.items() if exe.lower() in _CONSOLE_WATCH_EXES
+    ]
+    watch_pids = set(descendants) | {root_pid}
+    vis_pids: set[int] = set()
+
+    def _on_wnd(hwnd: Any, _lp: Any) -> bool:
+        if _u32.IsWindowVisible(hwnd):
+            wpid = _w.DWORD()
+            _u32.GetWindowThreadProcessId(hwnd, ctypes.byref(wpid))
+            if wpid.value in watch_pids:
+                vis_pids.add(wpid.value)
+        return True
+
+    _u32.EnumWindows(_WNDENUMPROC(_on_wnd), 0)
+    for pid in sorted(vis_pids):
+        hits.append(f"visible_window(PID {pid}, {descendants.get(pid, 'root')})")
+    return hits
+
+
 class HiddenProcessRunner:
     """Chạy tiến trình con trên desktop Windows ẩn để không bật CMD phụ."""
 
-    def __init__(self) -> None:
+    def __init__(self, logger: Optional[ErrorLogger] = None) -> None:
+        self.logger = logger
         self._spawn_lock = threading.Lock()
         self._hidden_desk: dict[str, Any] = {"name": None, "handle": None}
 
@@ -173,7 +247,8 @@ class HiddenProcessRunner:
                 si.hStdError = w_err
 
                 env_buf = None
-                flags = NO_WINDOW
+                # CREATE_NEW_CONSOLE trên desktop ẩn + SW_HIDE: tiến trình con (cmd.exe) kế thừa console ẩn này thay vì bật console mới trên desktop chính
+                flags = 0x00000010
                 if env is not None:
                     env_str = "\0".join(f"{k}={v}" for k, v in env.items() if "\0" not in k and "\0" not in v) + "\0\0"
                     env_buf = ctypes.create_unicode_buffer(env_str)
@@ -209,8 +284,25 @@ class HiddenProcessRunner:
         t2 = threading.Thread(target=_drain, args=(r_err, err_chunks), daemon=True)
         t1.start()
         t2.start()
-        wait_ms = 0xFFFFFFFF if timeout is None else max(0, int(timeout * 1000))
-        wait_res = _k32.WaitForSingleObject(pi.hProcess, wait_ms)
+        deadline = None if timeout is None else (time.monotonic() + max(0.0, timeout))
+        cmd_logged = False
+        wait_res = 0x00000102
+        while True:
+            slice_ms = 500 if deadline is None else max(0, min(500, int((deadline - time.monotonic()) * 1000)))
+            wait_res = _k32.WaitForSingleObject(pi.hProcess, slice_ms)
+            if not cmd_logged and self.logger:
+                hits = _inspect_console_children(pi.dwProcessId)
+                if hits:
+                    cmd_logged = True
+                    self.logger.write(
+                        f"Phát hiện tiến trình/cửa sổ console khi chạy {os.path.basename(cmd[0])}: {', '.join(hits)}",
+                        level="WARN",
+                        tag="cmd-watch",
+                    )
+            if wait_res != 0x00000102:
+                break
+            if deadline is not None and time.monotonic() >= deadline:
+                break
         if wait_res == 0x00000102:
             _k32.TerminateProcess(pi.hProcess, 1)
             _k32.CloseHandle(pi.hThread)
@@ -262,10 +354,12 @@ class AgyClient:
         env = self.profile_env(profile)
         work_dir = profile or self.config.data_dir
         os.makedirs(work_dir, exist_ok=True)
-        if profile:
-            ts_file = os.path.join(profile, ".gemini", "antigravity-cli", "last_check.timestamp")
+        ts_base = profile or os.path.expanduser("~")
+        ts_dir = os.path.join(ts_base, ".gemini", "antigravity-cli")
+        if profile or os.path.isdir(ts_dir):
+            ts_file = os.path.join(ts_dir, "last_check.timestamp")
             try:
-                os.makedirs(os.path.dirname(ts_file), exist_ok=True)
+                os.makedirs(ts_dir, exist_ok=True)
                 with open(ts_file, "a", encoding="utf-8"):
                     pass
                 os.utime(ts_file, None)
