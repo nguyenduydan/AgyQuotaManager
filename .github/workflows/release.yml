@@ -2,60 +2,67 @@ name: Release
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
-    inputs:
-      bump:
-        description: 'Tự động tăng version trước khi release (none = giữ nguyên)'
-        required: false
-        default: 'none'
-        type: choice
-        options:
-          - none
-          - patch
-          - minor
-          - major
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
-  release:
+  release-please:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      release_created: ${{ steps.rp.outputs.release_created }}
+      tag_name: ${{ steps.rp.outputs.tag_name }}
+      version: ${{ steps.rp.outputs.version }}
+    steps:
+      - uses: googleapis/release-please-action@v4
+        id: rp
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  package-windows:
+    needs: [release-please]
+    if: always() && (needs.release-please.outputs.release_created == 'true' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          ref: ${{ needs.release-please.outputs.tag_name || github.ref }}
 
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: '3.12'
 
-      - name: Auto-bump version
-        if: github.event_name == 'workflow_dispatch' && inputs.bump != 'none'
-        shell: pwsh
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          python scripts/bump_version.py ${{ inputs.bump }} --push
-
       - name: Resolve and verify version
         id: ver
         shell: pwsh
         run: |
-          $appVersion = python -c "import sys; sys.path.insert(0, 'app'); import agyquota; print(agyquota.APP_VERSION)"
-          $appVersion = $appVersion.Trim()
-          if ("${{ github.ref_type }}" -eq "tag") {
-            $tag = "${{ github.ref_name }}"
-            if ($tag -ne "v$appVersion") {
-              Write-Error "Tag '$tag' khong khop APP_VERSION 'v$appVersion' trong app/agyquota.py"
-              exit 1
-            }
+          $appVersion = (python -c "import sys; sys.path.insert(0, 'app'); import agyquota; print(agyquota.APP_VERSION)").Trim()
+          $tag = if ("${{ needs.release-please.outputs.tag_name }}") {
+            "${{ needs.release-please.outputs.tag_name }}"
+          } elseif ("${{ github.ref_type }}" -eq "tag") {
+            "${{ github.ref_name }}"
           } else {
-            $tag = "v$appVersion"
+            "v$appVersion"
+          }
+          if ($tag -ne "v$appVersion") {
+            Write-Error "Tag '$tag' khong khop APP_VERSION 'v$appVersion' trong app/agyquota.py"
+            exit 1
           }
           "version=$appVersion" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
@@ -75,7 +82,7 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
-          python -c "import os, re; ver, tag, repo = os.environ['VER'], os.environ['TAG'], os.environ['REPO']; z = f'AgyQuota-v{ver}-win.zip'; url = f'https://github.com/{repo}/releases/download/{tag}/{z}'; q = chr(96); hdr = f'> **Tải về cho Windows:** [{z}]({url})\n> Giải nén file zip và nhấp đúp **{q}AgyQuota.exe{q}** để chạy (bỏ qua mục *Source code*).'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)', txt, re.M | re.S); body = m.group(1).strip() if m else ''; notes = f'{hdr}\n\n{body}\n' if body else f'{hdr}\n'; os.makedirs('dist', exist_ok=True); open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes)"
+          python -c "import os, re; ver, tag, repo = os.environ['VER'], os.environ['TAG'], os.environ['REPO']; z = f'AgyQuota-v{ver}-win.zip'; url = f'https://github.com/{repo}/releases/download/{tag}/{z}'; q = chr(96); hdr = f'> **Tải về cho Windows:** [{z}]({url})\n> Giải nén file zip và nhấp đúp **{q}AgyQuota.exe{q}** để chạy (bỏ qua mục *Source code*).'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[?{re.escape(ver)}\]?(?:\([^\n]*\))?[^\n]*\n(.*?)(?=^## |\Z)', txt, re.M | re.S); body = m.group(1).strip() if m else ''; notes = f'{hdr}\n\n{body}\n' if body else f'{hdr}\n'; os.makedirs('dist', exist_ok=True); open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes)"
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -85,10 +92,6 @@ jobs:
           $tag = "${{ steps.ver.outputs.tag }}"
           $zipPath = "dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
           $notesPath = "dist/RELEASE_NOTES.md"
-          if (-not (Test-Path $zipPath)) {
-            Write-Error "Khong tim thay $zipPath"
-            exit 1
-          }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
             gh release delete-asset $tag SHA256SUMS.txt --yes *> $null

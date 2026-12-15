@@ -1,27 +1,37 @@
-# Quy tắc tăng Version & Phát hành (SemVer)
+# Quy tắc Commit & Phát hành Tự động (Conventional Commits + release-please)
 
-Mọi lần tăng version của **Agy Quota** phải tuân theo **Semantic Versioning (`MAJOR.MINOR.PATCH`)** và cập nhật đồng bộ toàn bộ dự án.
+Dự án dùng **Conventional Commits** kết hợp **`release-please`** để tự động tính số version (**SemVer**), cập nhật `CHANGELOG.md`, đồng bộ `APP_VERSION` và phát hành lên GitHub Releases.
 
-## 1. Quy tắc tăng số version (`MAJOR.MINOR.PATCH`)
-- **`PATCH` (`x.y.Z`)**: Sửa lỗi (bug fix), chỉnh sửa nhỏ ở UI/CI/tài liệu, không thêm tính năng mới.
-- **`MINOR` (`x.Y.0`)**: Thêm tính năng mới, chế độ giao diện mới, hoặc tuỳ chọn mới nhưng vẫn tương thích ngược.
-- **`MAJOR` (`X.0.0`)**: Thay đổi kiến trúc lớn hoặc thay đổi định dạng `data/` / `settings.json` / API không tương thích ngược.
+## 1. Quy tắc viết Commit (bắt buộc)
+Mọi commit đẩy lên `main` (hoặc merge PR) **phải** tuân theo định dạng:
 
-## 2. Danh sách cập nhật bắt buộc khi tăng version
-`APP_VERSION` trong `app/agyquota.py` là **nguồn sự thật duy nhất** (single source of truth).
+```text
+<type>(<scope>): <mô tả ngắn gọn>
+```
+*(hoặc `<type>: <mô tả>` khi không cần `<scope>`; thêm `!` sau type nếu có breaking change)*
 
-**Cách nhanh (tự động):** chạy `python scripts/bump_version.py patch|minor|major [--note "..."] [--tag] [--push]` (hoặc chọn `bump` khi chạy **Actions → Release → Run workflow** trên GitHub). Script tự tăng `APP_VERSION`, thêm mục mới vào `CHANGELOG.md` từ lịch sử commit, và tuỳ chọn commit + gắn tag + push.
+| Prefix | Tác động Version | Khi nào dùng |
+| :--- | :---: | :--- |
+| `fix:` | **`PATCH`** (`x.y.Z`) | Sửa lỗi, vá giao diện, sửa lỗi build/runtime |
+| `feat:` | **`MINOR`** (`x.Y.0`) | Thêm tính năng mới, chế độ giao diện mới, tuỳ chọn mới |
+| `feat!:` / `BREAKING CHANGE:` | **`MAJOR`** (`X.0.0`) | Thay đổi không tương thích ngược (`data/`, `settings.json`, API) |
+| `perf:` | `PATCH` | Tối ưu hiệu năng, RAM, tốc độ quét |
+| `refactor:` | `—` | Tái cấu trúc code, không đổi hành vi |
+| `ci:` | `—` | Chỉnh sửa `.github/workflows/*`, build script |
+| `docs:` | `—` | Cập nhật `README.md`, `CHANGELOG.md`, `AGENTS.md` |
+| `test:` / `chore:` | `—` | Thêm test, dọn dẹp repo |
 
-Khi tăng version (dù tự động hay thủ công), đảm bảo đủ các bước sau:
+**Ví dụ đúng chuẩn:**
+- `feat(ui): thêm chế độ hiển thị Tập trung với bể nước lớn`
+- `fix(tray): sửa lỗi không hiện thông báo khi quota về 0%`
+- `ci: đồng bộ release notes từ CHANGELOG.md`
+- `feat!: đổi cấu trúc lưu trữ data/settings.json`
 
-1. **Cập nhật `APP_VERSION` trong `app/agyquota.py`** (dòng `APP_VERSION = "x.y.z"`):
-   - Giá trị này tự động đồng bộ ra: API `/api/accounts`, nhãn `#topVer` trên header UI, `#appVer` trong modal Cài đặt, metadata của `AgyQuota.exe`, tên file `dist/AgyQuota-vx.y.z-win.zip` và bước kiểm tra tag của GitHub Actions.
-   - Không hardcode chuỗi version ở nơi khác trong code UI hay script.
-2. **Cập nhật `CHANGELOG.md`**:
-   - Thêm mục mới ngay dưới phần đầu: `## [x.y.z] - YYYY-MM-DD` với mô tả rõ ràng các thay đổi.
-   - GitHub Actions (`release.yml`) sẽ tự trích xuất mục này làm nội dung trang GitHub Release.
-3. **Build lại & chạy kiểm tra**:
-   - Đóng `AgyQuota.exe` (nếu đang chạy) rồi chạy `python scripts/build_release.py` để nhúng version mới vào `AgyQuota.exe` và tạo gói zip mới.
-   - Chạy `python -m unittest discover -s tests -v` — bài test `test_version_consistency` sẽ kiểm tra `APP_VERSION` hợp lệ SemVer, khớp với `CHANGELOG.md` và không bị hardcode lệch ở UI.
-4. **Commit, gắn tag & push**:
-   - Commit các thay đổi, gắn tag `git tag -a vx.y.z -m "Release vx.y.z"`, rồi `git push origin main` và `git push origin vx.y.z` để CI/CD tự phát hành.
+## 2. Cơ chế tăng Version & Phát hành tự động
+1. **Không sửa tay số version** trong `app/agyquota.py`, `.release-please-manifest.json` hay `CHANGELOG.md` khi làm tính năng/sửa lỗi thông thường.
+2. Khi commit lên `main`, workflow `Release` (`release-please`) tự gom các commit từ lần release trước, tạo/cập nhật sẵn **Release PR** với version mới, `CHANGELOG.md` mới và cập nhật `APP_VERSION` (đánh dấu `# x-release-please-version` trong `app/agyquota.py`).
+3. Khi bấm **Merge Release PR**, GitHub Actions tự:
+   - Gắn tag `vx.y.z`
+   - Biên dịch `AgyQuota.exe` (tự nhúng version vào EXE metadata) và đóng gói `dist/AgyQuota-vx.y.z-win.zip`
+   - Chạy toàn bộ `unittest` (gồm `test_version_consistency`)
+   - Đăng bản phát hành lên GitHub Releases kèm link tải trực tiếp.

@@ -40,12 +40,7 @@ python scripts/build_release.py
 ```
 File phát hành sạch (không chứa thư mục `data/` cá nhân) sẽ được tạo tại `dist/AgyQuota-v<version>-win.zip`.
 
-Tăng version tự động theo SemVer (`patch` / `minor` / `major`) và phát hành:
-```bash
-python scripts/bump_version.py patch --push
-```
-
-Quy tắc tăng version (SemVer) và checklist phát hành được quy định tại [AGENTS.md](AGENTS.md) và lịch sử thay đổi tại [CHANGELOG.md](CHANGELOG.md).
+Việc tăng version và phát hành bản mới được tự động hoá qua **Conventional Commits + `release-please`** (xem quy tắc viết commit tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md)).
 
 ## Bảo mật dữ liệu
 

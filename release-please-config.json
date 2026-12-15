@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "app/agyquota.py"
+        }
+      ],
+      "changelog-sections": [
+        { "type": "feat", "section": "Tính năng mới", "hidden": false },
+        { "type": "fix", "section": "Sửa lỗi", "hidden": false },
+        { "type": "perf", "section": "Hiệu năng", "hidden": false },
+        { "type": "refactor", "section": "Cải thiện mã nguồn", "hidden": false },
+        { "type": "ci", "section": "CI/CD", "hidden": false },
+        { "type": "docs", "section": "Tài liệu", "hidden": false }
+      ]
+    }
+  }
+}
