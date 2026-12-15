@@ -2,6 +2,20 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.0.1] - 2026-12-15
+
+### Thay đổi
+- Add Quick Start to README and automated SemVer bump script/workflow
+- Fix UTF-8 encoding when extracting release notes on Windows
+- Simplify release assets and add direct download link to release notes
+- Add SemVer versioning rules, auto-sync EXE metadata, and consistency tests
+- Add CHANGELOG.md and release notes extraction in CD
+- Add GitHub Actions CI/CD workflows
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.0.1-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.0.0] - 2026-12-15
 
 ### Tính năng chính
