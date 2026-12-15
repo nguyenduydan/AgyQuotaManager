@@ -23,7 +23,6 @@ WV2_FILES = {
 RELEASE_FILES = (
     "AgyQuota.exe",
     "README.md",
-    "LICENSE",
     os.path.join("app", "agyquota.py"),
     os.path.join("app", "web", "index.html"),
     os.path.join("app", "webview2", "Microsoft.Web.WebView2.Core.dll"),

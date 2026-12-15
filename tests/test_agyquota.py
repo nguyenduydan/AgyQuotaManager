@@ -173,7 +173,7 @@ class AppSettingsAndRelease(unittest.TestCase):
             names = set(zf.namelist())
             exe_hdr = zf.read("AgyQuota.exe")[:2]
         self.assertEqual(names, {
-            "AgyQuota.exe", "README.md", "LICENSE", "app/agyquota.py", "app/web/index.html",
+            "AgyQuota.exe", "README.md", "app/agyquota.py", "app/web/index.html",
             "app/webview2/Microsoft.Web.WebView2.Core.dll",
             "app/webview2/Microsoft.Web.WebView2.WinForms.dll",
             "app/webview2/WebView2Loader.dll",

@@ -6,13 +6,11 @@ on:
     paths-ignore:
       - '**.md'
       - '.gitignore'
-      - 'LICENSE'
   pull_request:
     branches: [main]
     paths-ignore:
       - '**.md'
       - '.gitignore'
-      - 'LICENSE'
   workflow_dispatch:
 
 permissions:
