@@ -2,6 +2,16 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.4.0] - 2026-12-15
+
+### Thay đổi
+- fix(test): dùng mốc thời gian quá khứ cho test_scan_once_progressive_batches_bind_early
+- feat: tái cấu trúc OOP app/core, chạy ngầm agy CLI, quét batch và hoàn thiện UI Tập trung
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.4.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.3.0] - 2026-12-15
 
 ### Thay đổi
