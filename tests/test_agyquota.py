@@ -777,8 +777,8 @@ class TestUpdateMechanism(unittest.TestCase):
         conv_dir = os.path.join(gem, "antigravity", "conversations")
         os.makedirs(log_dir, exist_ok=True)
         os.makedirs(conv_dir, exist_ok=True)
-        with open(os.path.join(log_dir, "cli-20261215_000000.log"), "w", encoding="utf-8") as f:
-            f.write("I1215 10:00:00.000000 1 server_oauth.go:314] applyAuthResult: email=b@x.com, authMethod=consumer, quotaProject=\n")
+        with open(os.path.join(log_dir, "cli-20200101_000000.log"), "w", encoding="utf-8") as f:
+            f.write("I0101 00:00:00.000000 1 server_oauth.go:314] applyAuthResult: email=b@x.com, authMethod=consumer, quotaProject=\n")
         for i in range(5):
             dbp = os.path.join(conv_dir, f"conv-{i}.db")
             sc = sqlite3.connect(dbp)
