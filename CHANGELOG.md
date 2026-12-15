@@ -2,6 +2,15 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.3.0] - 2026-12-15
+
+### Thay đổi
+- feat(ui): nâng cấp bể ước lượng 5h, lọc/sắp xếp, UI đăng nhập và sửa lỗi tray/WebView2
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.3.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.2.0] - 2026-12-15
 
 ### Thay đổi
