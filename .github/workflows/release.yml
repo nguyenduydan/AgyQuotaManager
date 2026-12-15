@@ -49,15 +49,12 @@ jobs:
 
       - name: Extract release notes
         shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          REPO: ${{ github.repository }}
         run: |
-          $ver = "${{ steps.ver.outputs.version }}"
-          $tag = "${{ steps.ver.outputs.tag }}"
-          $zipName = "AgyQuota-v$ver-win.zip"
-          $dlUrl = "https://github.com/${{ github.repository }}/releases/download/$tag/$zipName"
-          $header = "> **Tải về cho Windows:** [$zipName]($dlUrl)`n> Giải nén file zip và nhấp đúp **``AgyQuota.exe``** để chạy (bỏ qua mục *Source code*)."
-          $body = python -c "import os, re; ver = '$ver'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)', txt, re.M | re.S); print(m.group(1).strip() if m else '')"
-          $notes = if ($body) { "$header`n`n$body" } else { $header }
-          $notes | Out-File -FilePath "dist/RELEASE_NOTES.md" -Encoding utf8
+          python -c "import os, re; ver, tag, repo = os.environ['VER'], os.environ['TAG'], os.environ['REPO']; z = f'AgyQuota-v{ver}-win.zip'; url = f'https://github.com/{repo}/releases/download/{tag}/{z}'; q = chr(96); hdr = f'> **Tải về cho Windows:** [{z}]({url})\n> Giải nén file zip và nhấp đúp **{q}AgyQuota.exe{q}** để chạy (bỏ qua mục *Source code*).'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)', txt, re.M | re.S); body = m.group(1).strip() if m else ''; notes = f'{hdr}\n\n{body}\n' if body else f'{hdr}\n'; os.makedirs('dist', exist_ok=True); open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes)"
 
       - name: Publish GitHub Release
         shell: pwsh
