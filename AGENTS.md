@@ -25,8 +25,6 @@ Mọi commit đẩy lên `main` **phải** tuân theo định dạng:
 
 ## 2. Quy trình phát hành thủ công
 1. Commit/push bình thường lên `main` theo đúng định dạng trên (**không** sửa tay số version khi làm việc thường ngày).
-2. Khi muốn phát hành bản mới, vào GitHub → **Actions → Release → Run workflow**, chọn mức tăng version:
-   - `auto` *(mặc định)*: tự đọc các commit từ tag trước (`feat:` → `MINOR`, `fix:`/`ci:`/... → `PATCH`, `feat!:` → `MAJOR`), cập nhật `APP_VERSION` trong `app/agyquota.py` và `CHANGELOG.md`, commit + gắn tag `vx.y.z`, biên dịch `AgyQuota.exe`, chạy toàn bộ test và đăng GitHub Release.
-   - `patch` / `minor` / `major`: ép tăng đúng bậc đó.
-   - `none`: giữ nguyên `APP_VERSION` hiện tại để build/cập nhật lại Release hiện có.
+2. Khi muốn phát hành bản mới, vào GitHub → **Actions → Release → Run workflow** (không cần chọn kiểu tăng version):
+   - Workflow tự đọc các commit từ tag trước (`feat:` → `MINOR`, `fix:`/`ci:`/... → `PATCH`, `feat!:` → `MAJOR`), cập nhật `APP_VERSION` trong `app/agyquota.py` và `CHANGELOG.md`, commit + gắn tag `vx.y.z`, biên dịch `AgyQuota.exe`, chạy toàn bộ test và đăng GitHub Release.
 3. Hoặc chạy trực tiếp từ máy local: `python scripts/bump_version.py auto --push`.
