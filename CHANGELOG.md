@@ -2,6 +2,18 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.2.0] - 2026-12-15
+
+### Thay đổi
+- fix(test): mock find_agy trong test_updates_done_and_total cho CI
+- chore: cập nhật AgyQuota.exe
+- feat(quota): thêm bể ước lượng 5h từ log local và cài tự động agy CLI
+- chore: remove MIT license and its build/CI/test references
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.2.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.1.1] - 2026-12-15
 
 ### Thay đổi
