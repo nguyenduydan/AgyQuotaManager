@@ -8,7 +8,11 @@ Mọi lần tăng version của **Agy Quota** phải tuân theo **Semantic Versi
 - **`MAJOR` (`X.0.0`)**: Thay đổi kiến trúc lớn hoặc thay đổi định dạng `data/` / `settings.json` / API không tương thích ngược.
 
 ## 2. Danh sách cập nhật bắt buộc khi tăng version
-`APP_VERSION` trong `app/agyquota.py` là **nguồn sự thật duy nhất** (single source of truth). Khi tăng version, thực hiện đủ các bước sau:
+`APP_VERSION` trong `app/agyquota.py` là **nguồn sự thật duy nhất** (single source of truth).
+
+**Cách nhanh (tự động):** chạy `python scripts/bump_version.py patch|minor|major [--note "..."] [--tag] [--push]` (hoặc chọn `bump` khi chạy **Actions → Release → Run workflow** trên GitHub). Script tự tăng `APP_VERSION`, thêm mục mới vào `CHANGELOG.md` từ lịch sử commit, và tuỳ chọn commit + gắn tag + push.
+
+Khi tăng version (dù tự động hay thủ công), đảm bảo đủ các bước sau:
 
 1. **Cập nhật `APP_VERSION` trong `app/agyquota.py`** (dòng `APP_VERSION = "x.y.z"`):
    - Giá trị này tự động đồng bộ ra: API `/api/accounts`, nhãn `#topVer` trên header UI, `#appVer` trong modal Cài đặt, metadata của `AgyQuota.exe`, tên file `dist/AgyQuota-vx.y.z-win.zip` và bước kiểm tra tag của GitHub Actions.

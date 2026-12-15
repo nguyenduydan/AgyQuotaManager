@@ -7,6 +7,7 @@ sys.path.insert(0, os.path.join(ROOT, "scripts"))
 
 import agyquota as A
 import build_release
+import bump_version
 
 LOG = """\
 I1231 23:59:00.000000 1 server.go:1432] Created conversation 11111111-1111-1111-1111-111111111111 (backend=X)
@@ -192,6 +193,16 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertNotIn("st.version||'1.0.0'", html)
         exe_out = build_release.build_exe(os.path.join(self.tmp, "AgyQuota_test.exe"))
         self.assertTrue(os.path.exists(exe_out))
+
+    def test_bump_version_helpers(self):
+        self.assertEqual(bump_version.next_version("1.0.0", "patch"), "1.0.1")
+        self.assertEqual(bump_version.next_version("1.0.9", "minor"), "1.1.0")
+        self.assertEqual(bump_version.next_version("1.2.3", "major"), "2.0.0")
+        with self.assertRaises(ValueError):
+            bump_version.next_version("1.0.0", "invalid")
+        cl = bump_version.insert_changelog("# Changelog\n\n## [1.0.0] - 2026-12-15\n- Init\n", "1.0.1", "2026-12-16", ["Fix bug"])
+        self.assertLess(cl.index("## [1.0.1] - 2026-12-16"), cl.index("## [1.0.0] - 2026-12-15"))
+        self.assertIn("AgyQuota-v1.0.1-win.zip", cl)
 
 
 if __name__ == "__main__":
