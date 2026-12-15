@@ -1,0 +1,185 @@
+import os, sys, tempfile, unittest, zipfile
+from datetime import datetime
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "app"))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+
+import agyquota as A
+import build_release
+
+LOG = """\
+I1231 23:59:00.000000 1 server.go:1432] Created conversation 11111111-1111-1111-1111-111111111111 (backend=X)
+I1231 23:59:01.000000 1 server_oauth.go:314] applyAuthResult: email=A@X.com, authMethod=consumer, quotaProject=
+I0101 00:00:05.000000 1 server.go:1811] Streaming conversation 22222222-2222-2222-2222-222222222222
+E0101 00:01:00.000000 1 errorreport.go:282] agent executor error: Individual quota reached. Please upgrade. Resets in 2h33m19s.: RESOURCE_EXHAUSTED
+"""
+
+
+class ParseLog(unittest.TestCase):
+    def parse(self, name):
+        d = tempfile.mkdtemp()
+        p = os.path.join(d, name)
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(LOG)
+        return p, A.parse_log(p)
+
+    def test_cli_log(self):
+        p, (auth, convs, exh) = self.parse("cli-20261231_235800.log")
+        t_auth = int(datetime(2026, 12, 31, 23, 59, 1).timestamp())
+        self.assertEqual(auth, [(t_auth, "a@x.com", "cli", p)])
+        # hoi thoai truoc dong dang nhap van duoc gan cho tai khoan cua phien
+        self.assertEqual([(c, e) for c, _, e, _ in convs],
+                         [("11111111-1111-1111-1111-111111111111", "a@x.com"),
+                          ("22222222-2222-2222-2222-222222222222", "a@x.com")])
+        # sang nam moi: 01/01 thuoc nam 2027
+        t_exh = int(datetime(2027, 1, 1, 0, 1, 0).timestamp())
+        self.assertEqual(exh, [(t_exh, "a@x.com", t_exh + 2 * 3600 + 33 * 60 + 19, p)])
+
+    def test_acp_log_is_ide(self):
+        _, (auth, _, _) = self.parse("acp-login-20261231_235800-1.log")
+        self.assertEqual(auth[0][2], "ide")
+
+    def test_duration(self):
+        self.assertEqual(A.parse_duration("61h3m12s"), 61 * 3600 + 192)
+        self.assertEqual(A.parse_duration("29m3s"), 29 * 60 + 3)
+        self.assertEqual(A.parse_duration("4.5s"), 4)
+
+
+class ParseUsage(unittest.TestCase):
+    def test_groups_and_reset(self):
+        text = ('{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":['
+                '{"window":"weekly","remaining_fraction":0.4,"reset_time":"2026-12-19T09:45:09Z"},'
+                '{"window":"5h","remaining_fraction":1}]}]}}}')
+        self.assertEqual(A.parse_usage(text), [{"name": "Gemini Models", "buckets": [
+            {"window": "weekly", "remaining": 0.4, "reset": int(datetime.fromisoformat("2026-12-19T09:45:09+00:00").timestamp())},
+            {"window": "5h", "remaining": 1, "reset": None}]}])
+
+    def test_not_json(self):
+        self.assertIsNone(A.parse_usage("Error: not signed in"))
+
+
+class AccountSettings(unittest.TestCase):
+    def setUp(self):
+        self.orig, A.SETTINGS = A.SETTINGS, os.path.join(tempfile.mkdtemp(), "settings.json")
+
+    def tearDown(self):
+        A.SETTINGS = self.orig
+
+    def test_rename_hide_keeps_profile(self):
+        A.update_account("new@mail.com", profile="new_mail_com")
+        A.save_account_settings({"email": " New@Mail.com ", "alias": "Phụ"})
+        A.save_account_settings({"email": "new@mail.com", "hidden": True})
+        self.assertEqual(A.load_settings()["accounts"]["new@mail.com"],
+                         {"alias": "Phụ", "hidden": True, "profile": "new_mail_com"})
+
+    def test_refresh_minutes(self):
+        self.assertEqual(A.refresh_minutes(), A.REFRESH_DEFAULT)  # chua cai dat -> mac dinh
+        A.update_account("a@b.com", alias="x")
+        A.set_refresh_minutes(15)
+        self.assertEqual(A.refresh_minutes(), 15)
+        self.assertEqual(A.load_settings()["accounts"]["a@b.com"]["alias"], "x")  # khong mat cai dat tai khoan
+        with self.assertRaises(ValueError):
+            A.set_refresh_minutes(7)
+
+    def test_rejects_bad_email(self):
+        with self.assertRaises(ValueError):
+            A.save_account_settings({"email": "khong-phai-email"})
+
+
+class RefreshQuotasProgress(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.orig = (A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, dict(A.quota_clock), dict(A.quota), dict(A.shared))
+        A.SETTINGS = os.path.join(self.tmp, "settings.json")
+        A.PROFILES = os.path.join(self.tmp, "profiles")
+        A.QUOTA_CACHE = os.path.join(self.tmp, "quota_cache.json")
+        os.makedirs(os.path.join(A.PROFILES, "u1_mail_com"), exist_ok=True)
+        A.update_account("u1@mail.com", profile="u1_mail_com")
+        A.quota.clear()
+
+    def tearDown(self):
+        A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, clk, q, sh = self.orig
+        A.quota_clock.clear(); A.quota_clock.update(clk)
+        A.quota.clear(); A.quota.update(q)
+        A.shared.clear(); A.shared.update(sh)
+
+    def test_updates_done_and_total(self):
+        A.signed_in_email = lambda: "u2@mail.com"
+        A.fetch_quota = lambda prof=None: {"groups": [], "fetched": 1, "error": None}
+        A.refresh_quotas()
+        self.assertEqual(A.quota_clock["total"], 2)
+        self.assertEqual(A.quota_clock["done"], 2)
+        self.assertEqual(set(A.quota.keys()), {"u1@mail.com", "u2@mail.com"})
+        self.assertTrue(os.path.exists(A.QUOTA_CACHE))
+
+    def test_app_metrics(self):
+        m = A.app_metrics()
+        if os.name == "nt":
+            self.assertIsNotNone(m)
+            self.assertGreater(m["ram_mb"], 0)
+            self.assertGreaterEqual(m["cpu_pct"], 0)
+            self.assertEqual(m["pid"], os.getpid())
+
+    def test_ensure_icon(self):
+        p = os.path.join(self.tmp, "app.ico")
+        A.ensure_icon(p)
+        with open(p, "rb") as f:
+            data = f.read()
+        self.assertTrue(data.startswith(b"\x00\x00\x01\x00"))
+        self.assertIn(b"\x89PNG\r\n\x1a\n", data)
+
+    def test_profile_env_isolation(self):
+        env_p = A._profile_env("C:/tmp/prof1")
+        self.assertEqual(env_p["USERPROFILE"], "C:/tmp/prof1")
+        self.assertEqual(env_p["HOME"], "C:/tmp/prof1")
+        self.assertEqual(env_p["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"], "1")
+        env_d = A._profile_env(None)
+        self.assertEqual(env_d.get("USERPROFILE"), os.environ.get("USERPROFILE"))
+
+
+class AppSettingsAndRelease(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.orig = (A.SETTINGS, A.DATA)
+        A.SETTINGS = os.path.join(self.tmp, "settings.json")
+        A.DATA = self.tmp
+
+    def tearDown(self):
+        A.SETTINGS, A.DATA = self.orig
+
+    def test_save_app_settings_and_hidden_accounts(self):
+        A.update_account("h1@mail.com", alias="An1", hidden=True)
+        A.update_account("v1@mail.com", alias="Hien1", hidden=False)
+        self.assertEqual(A.hidden_accounts(), [{"email": "h1@mail.com", "alias": "An1"}])
+        self.assertEqual(A.app_prefs()["ui_view"], "classic")
+
+        p = A.save_app_settings({"close_to_tray": False, "notify_threshold": 10, "refresh_minutes": 15, "ui_view": "focus"})
+        self.assertFalse(p["close_to_tray"])
+        self.assertEqual(p["notify_threshold"], 10)
+        self.assertEqual(p["refresh_minutes"], 15)
+        self.assertEqual(p["ui_view"], "focus")
+
+        with self.assertRaises(ValueError):
+            A.save_app_settings({"notify_threshold": 99})
+        with self.assertRaises(ValueError):
+            A.save_app_settings({"ui_view": "grid"})
+
+    def test_build_release_zip_excludes_data(self):
+        zp = build_release.build_zip(self.tmp)
+        self.assertTrue(os.path.exists(zp))
+        with zipfile.ZipFile(zp) as zf:
+            names = set(zf.namelist())
+            exe_hdr = zf.read("AgyQuota.exe")[:2]
+        self.assertEqual(names, {
+            "AgyQuota.exe", "README.md", "LICENSE", "app/agyquota.py", "app/web/index.html",
+            "app/webview2/Microsoft.Web.WebView2.Core.dll",
+            "app/webview2/Microsoft.Web.WebView2.WinForms.dll",
+            "app/webview2/WebView2Loader.dll",
+        })
+        self.assertEqual(exe_hdr, b"MZ")
+        self.assertFalse(any(n.startswith("data/") for n in names))
+
+
+if __name__ == "__main__":
+    unittest.main()

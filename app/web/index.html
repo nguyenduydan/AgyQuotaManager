@@ -1,0 +1,1077 @@
+<!doctype html>
+<html lang="vi" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Agy Quota</title>
+<link rel="icon" type="image/x-icon" href="/favicon.ico">
+<style>
+:root{--bg:#141518;--card:#1f2024;--card2:#1a1b1e;--line:#2d2e33;--text:#e8e9ec;--muted:#8b8f97;--accent:#38bdf8;--accent2:#818cf8;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444;--track:#2a2b30;--hover:#26272b;--ease:cubic-bezier(.2,.8,.2,1)}
+[data-theme=light]{--bg:#f3f4f6;--card:#fff;--card2:#fafafb;--line:#e4e5e9;--text:#16171a;--muted:#6b6f78;--accent:#0ea5e9;--track:#eceef2;--hover:#f4f5f7}
+*{box-sizing:border-box;margin:0}
+[hidden]{display:none!important}
+body{font:14px/1.45 "Segoe UI Variable","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;transition:background .3s,color .3s}
+button,input,select{font:inherit;color:inherit}
+input[type=number]::-webkit-inner-spin-button,input[type=number]::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+.wrap{max-width:1240px;margin:0 auto;padding:20px 24px 48px}
+
+/* header */
+header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap:wrap}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
+.brand svg{width:26px;height:26px}
+.brand .ver{font-size:11.5px;font-weight:600;color:var(--muted);background:var(--card2);border:1px solid var(--line);padding:1px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
+.lv{transform-box:fill-box;transform-origin:bottom;animation:brandfill 2.4s var(--ease) infinite alternate}
+@keyframes brandfill{from{transform:scaleY(.55)}to{transform:scaleY(1)}}
+.summary{flex:1;font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;min-width:200px}
+.summary b{color:var(--text);font-weight:600}
+.sys{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--card2);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.sys b{color:var(--text);font-weight:600}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
+.dot.busy{background:var(--warn);animation:pulse 1s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(245,158,11,.6)}100%{box-shadow:0 0 0 8px rgba(245,158,11,0)}}
+.btn{border:1px solid var(--line);background:var(--card);border-radius:10px;height:34px;padding:0 12px;cursor:pointer;display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:500;text-decoration:none;color:var(--text);transition:border-color .15s,background .15s,transform .1s}
+.btn:hover{border-color:var(--accent)}
+.btn:active{transform:scale(.96)}
+.btn:disabled{opacity:.4;cursor:default;border-color:var(--line);transform:none}
+.btn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.btn.primary{background:linear-gradient(135deg,var(--accent),var(--accent2));border:0;color:#fff;box-shadow:0 4px 14px rgba(56,189,248,.25)}
+.btn.primary:hover{box-shadow:0 6px 20px rgba(56,189,248,.4)}
+.btn.danger{color:var(--bad)}.btn.danger:hover{border-color:var(--bad)}
+.btn.icon{width:34px;padding:0;justify-content:center}
+.split{display:flex}.split>.btn:first-child{border-radius:10px 0 0 10px}
+.dd{position:relative}
+.split .auto{border-radius:0 10px 10px 0;border-left:0;gap:6px;padding:0 9px 0 10px;font-weight:600}
+.auto svg{color:var(--muted)}.dd>.btn .chev{width:13px;height:13px;color:var(--muted);transition:transform .25s var(--ease)}
+.dd>.btn[aria-expanded=true]{border-color:var(--accent);background:var(--hover)}.dd>.btn[aria-expanded=true] .chev{transform:rotate(180deg)}
+.auto.off #autoLbl{color:var(--muted)}
+.btn:focus-visible,.menu button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.menu{position:absolute;right:0;top:calc(100% + 8px);min-width:200px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:6px;z-index:40;
+  box-shadow:0 18px 40px rgba(0,0,0,.4);transform-origin:top right;animation:menuin .18s var(--ease)}
+.menu.up{top:auto;bottom:calc(100% + 8px);left:0;right:auto;min-width:148px;transform-origin:bottom left;animation:menuup .18s var(--ease)}
+@keyframes menuin{from{opacity:0;transform:translateY(-6px) scale(.97)}}
+@keyframes menuup{from{opacity:0;transform:translateY(6px) scale(.97)}}
+.menu .mh{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.5px;padding:6px 10px 8px}
+.menu button{width:100%;border:0;background:none;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:9px;cursor:pointer;font-size:13px;text-align:left;color:var(--text);transition:background .12s}
+.menu button:hover,.menu button:focus{background:var(--hover);outline:0}
+.menu button .ck{width:15px;height:15px;stroke:var(--accent);fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;margin-left:auto;opacity:0;transform:scale(.6);transition:.2s var(--ease)}
+.menu button[aria-selected=true]{color:var(--accent);font-weight:600}
+.menu button[aria-selected=true] .ck{opacity:1;transform:none}
+.menu .sep{height:1px;background:var(--line);margin:4px 6px}
+.menu .sub{font-size:11.5px;color:var(--muted);font-weight:400}
+.ctx{position:fixed;left:0;top:0;right:auto;min-width:215px;z-index:60;transform-origin:top left}
+.ctx button svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:var(--muted);flex:none}
+.ctx button.danger{color:var(--bad)}.ctx button.danger svg{color:var(--bad)}
+.spin svg{animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+
+/* thẻ tài khoản */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.acc{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;display:flex;gap:16px;cursor:pointer;position:relative;
+  transition:border-color .2s,transform .25s var(--ease),box-shadow .25s var(--ease),opacity .3s}
+.acc:hover{border-color:color-mix(in srgb,var(--accent) 60%,var(--line));transform:translateY(-3px);box-shadow:0 12px 30px rgba(0,0,0,.25)}
+.acc.enter{animation:rise .55s var(--ease) both;animation-delay:var(--d,0ms)}
+.acc.leave{opacity:0;transform:scale(.95)}
+@keyframes rise{from{opacity:0;transform:translateY(16px) scale(.98)}}
+.acc .body{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.acc .name{font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:32px}
+.acc .mail{font-size:12px;color:var(--muted);margin-top:-5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;background:var(--track);color:var(--muted);white-space:nowrap}
+.chip.ok{background:rgba(34,197,94,.14);color:var(--ok)}.chip.warn{background:rgba(245,158,11,.14);color:var(--warn)}
+.chip.bad{background:rgba(239,68,68,.14);color:var(--bad)}.chip.now{background:rgba(56,189,248,.14);color:var(--accent)}
+.kv{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;color:var(--muted)}.kv b{color:var(--text);font-weight:600;white-space:nowrap}
+.gear{position:absolute;top:10px;right:10px;border:0;background:none;cursor:pointer;color:var(--muted);width:30px;height:30px;border-radius:8px;display:grid;place-items:center;transition:background .15s,color .15s,transform .3s var(--ease)}
+.gear svg{width:16px;height:16px;stroke:currentColor;fill:none;stroke-width:1.8}
+.gear:hover{color:var(--text);background:var(--hover);transform:rotate(60deg)}
+.spark{width:100%;height:26px;margin-top:auto}
+.spark rect{transition:y .6s var(--ease),height .6s var(--ease)}
+
+/* thanh chuyển giao diện & chế độ Tập trung */
+.viewbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.viewbar .vlbl{font-size:12.5px;color:var(--muted)}
+.grid.focus-grid{grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:18px}
+.acc.focus{padding:22px;flex-direction:column;gap:16px;border-radius:20px}
+.fbody{display:flex;flex-direction:column;gap:16px;min-width:0}
+.fhead{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-right:34px;flex-wrap:wrap}
+.fname{font-size:19px;font-weight:700;line-height:1.25;word-break:break-word}
+.fmail{font-size:13px;color:var(--muted);margin-top:2px;word-break:break-all}
+.fhero{display:grid;grid-template-columns:1fr 1.25fr;gap:14px}
+.fbox{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.fbox.fquota{position:relative;overflow:hidden;align-items:center;justify-content:center;text-align:center;min-height:132px;background:var(--track)}
+.ftank{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.ftank .water{fill:var(--w);transition:fill .6s}
+.ftank .lvl{transition:transform 1.1s cubic-bezier(.34,1.3,.5,1)}
+@keyframes fwave{to{transform:translateX(-100px)}}
+.ftank .fw1{animation:fwave 3.2s linear infinite;opacity:.85}
+.ftank .fw2{animation:fwave 5s linear infinite reverse;opacity:.38}
+.acc.focus:hover .ftank .fw1{animation-duration:1.8s}
+.ftank .bub{display:none}.ftank.live .bub{display:block}
+.ftank .bub circle{fill:rgba(255,255,255,.55);animation:bub 2.8s ease-in infinite;transform-box:fill-box}
+.fqtxt{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px}
+.fbox .flbl{font-size:12.5px;color:var(--muted);font-weight:500}
+.fbox .fbig{font-size:36px;font-weight:750;line-height:1.1;letter-spacing:-.6px;font-variant-numeric:tabular-nums;margin:2px 0}
+.fbox .fsub{font-size:12.5px;color:var(--muted);line-height:1.4}
+.fbox.fquota .flbl{color:rgba(255,255,255,.88);text-shadow:0 1px 4px rgba(0,0,0,.65)}
+.fbox.fquota .fbig{font-size:44px;color:#fff;text-shadow:0 2px 10px rgba(0,0,0,.65),0 0 2px rgba(0,0,0,.85)}
+.fbox.fquota .fsub{color:rgba(255,255,255,.9);text-shadow:0 1px 4px rgba(0,0,0,.7)}
+[data-theme=light] .fbox.fquota .flbl,[data-theme=light] .fbox.fquota .fsub{color:var(--text);text-shadow:0 1px 4px rgba(255,255,255,.85)}
+[data-theme=light] .fbox.fquota .fbig{color:var(--text);text-shadow:0 1px 8px rgba(255,255,255,.9),0 0 2px rgba(255,255,255,.95)}
+.fbreak{display:flex;gap:12px;flex-wrap:wrap;margin-top:6px;padding-top:8px;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.fbreak b{color:var(--text);font-weight:600}
+.fqgroups{display:flex;flex-direction:column;gap:12px}
+.fqg{background:var(--card2);border:1px solid var(--line);border-radius:14px;padding:12px 16px;display:flex;flex-direction:column;gap:9px}
+.fqg .fqgn{font-size:14px;font-weight:650;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.fqg .fqgn span{font-size:12px;color:var(--muted);font-weight:400}
+.fqb{display:grid;grid-template-columns:64px 1fr 50px;gap:12px;align-items:center}
+.fqb .fw{font-size:13.5px;color:var(--muted);font-weight:500}
+.fqb .bar{height:11px;border-radius:6px}
+.fqb .bar>div{border-radius:6px}
+.fqb b{font-size:16px;font-weight:700;text-align:right;font-variant-numeric:tabular-nums}
+.fqrs{font-size:12.5px;color:var(--muted);margin:-4px 0 2px 76px}
+.ffoot{display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:4px;font-size:13px;color:var(--muted)}
+.ffoot b{color:var(--text);font-weight:600}
+.ffoot .spark{height:30px;max-width:160px;flex:1;margin-top:0}
+.ffoot .fmore{font-size:12.5px;color:var(--accent);font-weight:600;white-space:nowrap}
+
+/* bể nước */
+.tank{flex:none;width:76px;height:108px;overflow:visible}
+.tank .glass{fill:var(--track)}
+.tank .rim{fill:none;stroke:var(--line);stroke-width:1.5}
+.tank .lvl{transition:transform 1.4s cubic-bezier(.34,1.3,.5,1)}
+.tank .water{fill:var(--w);transition:fill .6s}
+@keyframes wave{to{transform:translateX(-32px)}}
+.w1{animation:wave 2.6s linear infinite}.w2{animation:wave 4s linear infinite reverse;opacity:.4}
+.acc:hover .w1{animation-duration:1.4s}
+.tank .bub{display:none}.tank.live .bub{display:block}
+.tank .bub circle{fill:rgba(255,255,255,.55);animation:bub 2.8s ease-in infinite;transform-box:fill-box}
+@keyframes bub{0%{transform:translateY(0);opacity:0}15%{opacity:1}100%{transform:translateY(-58px);opacity:0}}
+.tank text{paint-order:stroke;stroke:rgba(0,0,0,.35);stroke-width:3px;fill:#fff}
+.tank .lbl{font-size:16px;font-weight:700}.tank .sub{font-size:8px;opacity:.85}
+[data-theme=light] .tank text{fill:var(--text);stroke:rgba(255,255,255,.7)}
+
+/* skeleton & trống */
+.sk{height:12px;border-radius:6px;background:linear-gradient(100deg,var(--track) 30%,var(--hover) 50%,var(--track) 70%);background-size:300% 100%;animation:shimmer 1.4s infinite}
+/* khởi động & mất kết nối */
+#boot,#offline{position:fixed;inset:0;display:grid;place-items:center;background:rgba(8,9,11,.55);backdrop-filter:blur(6px) saturate(.6);animation:fadein .3s}
+#boot{z-index:40}#offline{z-index:50}
+[data-theme=light] #boot,[data-theme=light] #offline{background:rgba(240,241,244,.6)}
+#boot.out,#offline.out{animation:fadeout .35s forwards}@keyframes fadeout{to{opacity:0}}
+.bicon{width:56px;height:56px;margin:0 auto 14px;display:grid;place-items:center}
+.bicon svg{width:46px;height:46px}
+.ocard{width:min(420px,calc(100vw - 32px));background:var(--card);border:1px solid var(--line);border-radius:20px;padding:28px 26px 22px;text-align:center;box-shadow:0 30px 70px rgba(0,0,0,.45);animation:pop .4s var(--ease)}
+.oicon{width:60px;height:60px;border-radius:50%;margin:0 auto 16px;background:rgba(239,68,68,.12);display:grid;place-items:center;color:var(--bad);position:relative}
+.oicon::before,.oicon::after{content:"";position:absolute;inset:0;border-radius:50%;border:2px solid var(--bad);opacity:0;animation:ring 2.2s var(--ease) infinite}
+.oicon::after{animation-delay:1.1s}
+@keyframes ring{0%{transform:scale(1);opacity:.5}100%{transform:scale(1.7);opacity:0}}
+.oicon svg{width:26px;height:26px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ocard h3{font-size:17px;margin-bottom:6px}
+.ocard p{font-size:13px;color:var(--muted);line-height:1.55}
+.ostat{display:flex;align-items:center;justify-content:center;gap:10px;margin:18px 0 16px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ostat .spinner{display:none}.ostat.trying .spinner{display:block}
+.ocard .ohint{font-size:12px;margin-top:16px;padding-top:14px;border-top:1px solid var(--line)}
+.ocard code{background:var(--track);padding:1px 6px;border-radius:5px;color:var(--text)}
+.skel{height:142px;border-radius:18px;background:linear-gradient(100deg,var(--card) 30%,var(--hover) 50%,var(--card) 70%);background-size:300% 100%;animation:shimmer 1.4s infinite;border:1px solid var(--line)}
+@keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
+.emptybox{grid-column:1/-1;text-align:center;padding:60px 20px;color:var(--muted);border:1px dashed var(--line);border-radius:18px}
+.emptybox .btn{margin-top:14px}
+.note{font-size:12px;color:var(--muted);margin-top:18px;line-height:1.6}
+
+/* chi tiết */
+.dhead{display:flex;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+.dhead .who{flex:1;min-width:0}
+.dhead .who .n{font-weight:700;font-size:18px}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;margin-bottom:16px;animation:rise .5s var(--ease) both}
+.panel.ov{overflow:visible}
+.panel+.panel{animation-delay:80ms}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr)}
+.kpis>div{padding:14px 18px;border-bottom:1px solid var(--line)}
+.kpis>div+div{border-left:1px solid var(--line)}
+.kpis .l{font-size:12px;color:var(--muted)}.kpis .v{font-size:25px;font-weight:650;letter-spacing:-.4px;font-variant-numeric:tabular-nums}
+.kpis.small .v{font-size:15px}.kpis.small>div{background:var(--card2)}
+/* thanh quota thật */
+.qg{display:grid;grid-template-columns:78px 1fr;gap:2px 10px;align-items:center;font-size:12px}
+.qg .qn{color:var(--muted);grid-row:span 2}
+.qb{display:grid;grid-template-columns:34px 1fr 34px;gap:8px;align-items:center;color:var(--muted)}
+.qb b{color:var(--text);text-align:right;font-variant-numeric:tabular-nums}
+.bar{height:6px;border-radius:4px;background:var(--track);overflow:hidden}
+.bar>div{height:100%;width:var(--p);border-radius:4px;transition:width 1s var(--ease),background .6s}
+.acc.enter .bar>div,#qpanel .bar>div{animation:fillbar 1.1s var(--ease) both}
+@keyframes fillbar{from{width:0}}
+.btn.sm{height:28px;font-size:12px;padding:0 10px;align-self:flex-start}
+.qload{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--muted);padding:4px 0}
+#qpanel{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));border-bottom:1px solid var(--line)}
+#qpanel>div{padding:14px 18px}#qpanel>div+div{border-left:1px solid var(--line)}
+#qpanel .gn{font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;align-items:baseline}
+#qpanel .gn span{font-size:11.5px;color:var(--muted);font-weight:400}
+#qpanel .qb{grid-template-columns:54px 1fr 44px;margin-bottom:6px}
+#qpanel .bar{height:8px}
+#qpanel .rs{font-size:11.5px;color:var(--muted);margin:-2px 0 8px 62px}
+.qmsg{padding:14px 18px;border-bottom:1px solid var(--line);color:var(--muted);display:flex;align-items:center;gap:12px}
+.spinner{width:16px;height:16px;border:2px solid var(--line);border-top-color:var(--accent);border-radius:50%;animation:spin .8s linear infinite;flex:none}
+.linkbox{display:flex;gap:8px;margin-top:12px}
+.linkbox input{flex:1;font-size:12px;color:var(--muted)}
+.lstate{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:13px;color:var(--muted)}
+.okmark{width:44px;height:44px;margin:14px auto 4px;display:block}
+.okmark circle{fill:none;stroke:var(--ok);stroke-width:3;stroke-dasharray:140;stroke-dashoffset:140;animation:draw .6s var(--ease) forwards}
+.okmark path{fill:none;stroke:var(--ok);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:draw .4s .45s var(--ease) forwards}
+@keyframes draw{to{stroke-dashoffset:0}}
+#login .seg{margin-top:14px;width:100%}#login .seg button{flex:1}
+.chart{padding:14px 18px 8px}.chart .l{font-size:12px;color:var(--muted);margin-bottom:6px}
+svg text{fill:var(--muted);font-size:10.5px}
+.chart rect.b{fill:url(#barg);transform-box:fill-box;transform-origin:bottom}
+.chart.grow rect.b{animation:grow .7s var(--ease) both}
+@keyframes grow{from{transform:scaleY(0)}}
+.chart rect.hit:hover+rect,.chart rect.b.hov{filter:brightness(1.25)}
+.seg{position:relative;display:inline-flex;border:1px solid var(--line);border-radius:10px;padding:3px;background:var(--card)}
+.seg button{position:relative;z-index:1;border:0;background:none;padding:5px 12px;border-radius:7px;cursor:pointer;font-size:12.5px;color:var(--muted);transition:color .25s}
+.seg button.on{color:#fff;font-weight:600}
+.seg .pill{position:absolute;top:3px;bottom:3px;border-radius:7px;background:linear-gradient(135deg,var(--accent),var(--accent2));transition:left .35s var(--ease),width .35s var(--ease)}
+.tabs{position:relative;display:flex;gap:6px;padding:0 16px;border-bottom:1px solid var(--line)}
+.tabs button{border:0;background:none;padding:12px 8px;cursor:pointer;color:var(--muted);font-weight:500;transition:color .2s}
+.tabs button.on{color:var(--text);font-weight:600}
+.tabs .n{font-size:11px;background:var(--track);padding:1px 6px;border-radius:5px;margin-left:5px}
+.tabs .ul{position:absolute;bottom:-1px;height:2px;background:var(--accent);border-radius:2px;transition:left .35s var(--ease),width .35s var(--ease)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{font-weight:600;color:var(--muted);font-size:12px;text-align:left;padding:10px 16px;border-bottom:1px solid var(--line)}
+td{padding:10px 16px;border-bottom:1px solid var(--line);white-space:nowrap;transition:background .15s}
+td.r,th.r{text-align:right;font-variant-numeric:tabular-nums}
+td.t{max-width:260px;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}
+tbody.fade tr{animation:fadein .35s var(--ease) both}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
+tr:hover td{background:var(--hover)}
+.mono{font-family:Consolas,ui-monospace,monospace;font-size:12px}
+tbody tr:last-child td{border-bottom:0}
+.foot{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;font-size:12.5px;color:var(--muted);background:var(--card2);border-top:1px solid var(--line);border-radius:0 0 16px 16px}
+.foot:empty{display:none}
+.foot-l,.pager{display:flex;align-items:center;gap:10px}.pager{gap:6px}
+.foot-l b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.fsep{width:1px;height:16px;background:var(--line)}
+.btn.sm.dd-btn{height:30px;padding:0 9px 0 11px;border-radius:9px;font-size:12.5px;gap:6px;background:var(--card)}
+.pager .btn.icon{width:30px;height:30px;border-radius:9px}
+.pager .btn.icon.nxt svg{transform:rotate(180deg)}
+.pgbox{display:inline-flex;align-items:center;height:30px;padding:0 10px 0 4px;gap:3px;border:1px solid var(--line);border-radius:9px;background:var(--bg);font-variant-numeric:tabular-nums;transition:border-color .15s,box-shadow .15s}
+.pgbox:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+.pgbox input{width:36px;border:0;background:none;outline:0;text-align:center;color:var(--text);font-weight:600;font-size:12.5px;padding:0;font-variant-numeric:tabular-nums}
+.empty{color:var(--muted);text-align:center;padding:40px 0}
+
+/* hộp thoại, tooltip, toast */
+dialog{margin:auto;border:1px solid var(--line);border-radius:18px;background:var(--card);color:var(--text);padding:22px;width:380px;box-shadow:0 24px 60px rgba(0,0,0,.45)}
+dialog[open]{animation:pop .3s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.97)}}
+dialog::backdrop{background:rgba(0,0,0,.5);backdrop-filter:blur(3px);animation:fadein .3s}
+dialog h3{font-size:16px;margin-bottom:4px}
+dialog .sub{font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+dialog label{display:block;font-size:12px;color:var(--muted);margin:14px 0 5px}
+dialog input{width:100%;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--bg);transition:border-color .15s,box-shadow .15s}
+dialog input:focus{outline:0;border-color:var(--accent);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+dialog .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+dialog .hint{font-size:12px;color:var(--muted);margin-top:12px;line-height:1.5}
+dialog .err{font-size:12px;color:var(--bad);margin-top:8px;min-height:16px}
+dialog .act{display:flex;gap:8px;margin-top:16px}
+.warnbar{background:rgba(245,158,11,.12);border:1px solid rgba(245,158,11,.35);color:var(--text);border-radius:14px;padding:12px 16px;margin-bottom:14px;font-size:13px;line-height:1.5}
+.warnbar b{color:var(--warn)}
+.srow{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid var(--line)}
+.srow:last-of-type{border-bottom:0}
+.srow .st{font-size:13.5px;font-weight:500}
+.srow .sd{font-size:12px;color:var(--muted);margin-top:2px}
+.sw{position:relative;width:40px;height:22px;flex:none}
+.sw input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer;z-index:2}
+.sw span{position:absolute;inset:0;background:var(--track);border:1px solid var(--line);border-radius:20px;transition:.2s}
+.sw span::after{content:"";position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:var(--muted);transition:transform .2s var(--ease),background .2s}
+.sw input:checked+span{background:rgba(56,189,248,.22);border-color:var(--accent)}
+.sw input:checked+span::after{transform:translateX(18px);background:var(--accent)}
+.sw input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.hlist{display:flex;flex-direction:column;gap:6px;margin-top:8px;max-height:140px;overflow:auto}
+.hitem{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border:1px solid var(--line);border-radius:10px;background:var(--bg);font-size:12.5px}
+.hitem span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#tip{position:fixed;pointer-events:none;background:#0d0e10;color:#e8e9ec;border:1px solid #33343a;border-radius:9px;padding:7px 10px;font-size:12px;z-index:20;opacity:0;transition:opacity .15s}
+#toasts{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:30}
+.toast{background:#0d0e10;color:#e8e9ec;border:1px solid #33343a;border-radius:12px;padding:10px 14px;font-size:13px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.4);animation:toastin .35s var(--ease)}
+.toast.out{animation:toastout .3s var(--ease) forwards}
+.toast button{border:0;background:none;color:var(--accent);font-weight:600;cursor:pointer}
+@keyframes toastin{from{opacity:0;transform:translateX(30px)}}@keyframes toastout{to{opacity:0;transform:translateX(30px)}}
+::view-transition-old(root){animation:.22s var(--ease) both vtout}::view-transition-new(root){animation:.32s var(--ease) both vtin}
+@keyframes vtout{to{opacity:0;transform:scale(.985)}}@keyframes vtin{from{opacity:0;transform:scale(1.015)}}
+@media(max-width:800px){.kpis{grid-template-columns:repeat(2,1fr)}.kpis>div:nth-child(3){border-left:0}}
+@media(max-width:600px){.grid.focus-grid{grid-template-columns:1fr}.fhero{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after,::view-transition-group(*){animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute"><defs>
+  <linearGradient id="barg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#818cf8"/></linearGradient>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 11-2.6-6.4M21 4v5h-5"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
+  <symbol id="i-unplug" viewBox="0 0 24 24"><path d="M19 5l3-3M2 22l3-3M6.3 20.3a2.4 2.4 0 003.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 000 3.4zM7.5 13.5L10 11M10.5 16.5L13 14M12 6l6 6 2.3-2.3a2.4 2.4 0 000-3.4l-2.6-2.6a2.4 2.4 0 00-3.4 0z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></symbol>
+  <symbol id="i-logo" viewBox="0 0 32 32"><rect x="6" y="3" width="20" height="26" rx="7" fill="var(--track)"/><rect class="lv" x="6" y="12" width="20" height="17" rx="7" fill="var(--accent)"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v12M6 11l6 6 6-6M5 20h14"/></symbol>
+</defs></svg>
+
+<div class="wrap">
+  <header class="top">
+    <div class="brand"><svg viewBox="0 0 32 32"><use href="#i-logo"/></svg>Agy Quota<span class="ver" id="topVer" hidden></span></div>
+    <div class="summary" id="summary"></div>
+    <div class="sys" id="sys" hidden></div>
+    <div class="split">
+      <button class="btn" id="refresh" title="Hỏi lại quota và quét log ngay"><svg><use href="#i-refresh"/></svg>Làm mới</button>
+      <div class="dd" id="autoDD">
+        <button class="btn auto" id="autoBtn" aria-haspopup="listbox" aria-expanded="false" title="Tự động hỏi lại quota từ server">
+          <svg><use href="#i-clock"/></svg><span id="autoLbl">5 phút</span><svg class="chev"><use href="#i-chev"/></svg>
+        </button>
+        <div class="menu" id="autoMenu" role="listbox" hidden>
+          <div class="mh">Tự động làm mới quota</div>
+          <div id="autoItems"></div>
+        </div>
+      </div>
+    </div>
+    <button class="btn primary" id="add"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button>
+    <button class="btn icon" id="theme" title="Sáng / tối"><svg><use href="#i-moon"/></svg></button>
+    <button class="btn icon" id="settingsBtn" title="Cài đặt ứng dụng"><svg><use href="#i-gear"/></svg></button>
+  </header>
+
+  <main id="list">
+    <div class="warnbar" id="agyWarn" hidden><b>Không tìm thấy CLI <code>agy</code>.</b> Hãy cài đặt hoặc thêm <code>agy</code> vào PATH để lấy quota trực tiếp từ Google. Thống kê token từ log local vẫn hoạt động bình thường.</div>
+    <div class="viewbar">
+      <span class="vlbl">Chế độ hiển thị</span>
+      <div class="seg" id="viewSeg" role="tablist" aria-label="Chế độ hiển thị">
+        <span class="pill"></span>
+        <button type="button" role="tab" data-view="classic">Gọn</button>
+        <button type="button" role="tab" data-view="focus">Tập trung</button>
+      </div>
+    </div>
+    <div class="grid" id="cards"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>
+    <p class="note">Quota lấy trực tiếp từ server qua CLI chính thức (<code>agy usage</code>), tự cập nhật theo ô <b>Tự động</b> ở trên. Bể nước là mức còn lại thấp nhất của nhóm Gemini. Tài khoản chưa đăng nhập chỉ có thống kê sử dụng từ log.</p>
+  </main>
+
+  <main id="detail" hidden>
+    <div class="dhead">
+      <button class="btn" id="back"><svg><use href="#i-back"/></svg>Tài khoản</button>
+      <div class="who"><div class="n" id="dName"></div><div class="summary" id="dMail" style="min-width:0"></div></div>
+      <div class="seg" id="ranges"><span class="pill"></span></div>
+      <a class="btn" id="csv"><svg><use href="#i-down"/></svg>CSV</a>
+      <button class="btn icon" id="dEdit" title="Đặt tên & hạn mức"><svg><use href="#i-gear"/></svg></button>
+    </div>
+    <div class="panel">
+      <div id="qbox"></div>
+      <div class="kpis" id="k1"></div>
+      <div class="kpis small" id="k2"></div>
+      <div class="chart" id="chartBox"><div class="l" id="chartLbl"></div><div id="chart"></div></div>
+    </div>
+    <div class="panel ov">
+      <div class="tabs" id="tabs"><span class="ul"></span></div>
+      <div id="tbl"></div>
+      <div class="foot" id="foot"></div>
+    </div>
+  </main>
+</div>
+
+<dialog id="dlg">
+  <form method="dialog" id="form" novalidate>
+    <h3 id="dlgTitle"></h3><div class="sub" id="dlgSub"></div>
+    <label>Tên hiển thị</label><input name="alias" maxlength="40" placeholder="vd: Công ty, Cá nhân 2">
+    <div class="hint" id="dlgHint"></div>
+    <div class="err" id="dlgErr"></div>
+    <div class="act">
+      <button type="button" class="btn danger" id="hide">Ẩn</button>
+      <button type="button" class="btn danger" id="logout">Đăng xuất</button>
+      <button type="button" class="btn" id="relogin">Đăng nhập</button>
+      <span style="flex:1"></span>
+      <button type="button" class="btn" id="cancel">Huỷ</button>
+      <button type="submit" class="btn primary" id="save">Lưu</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="login">
+  <h3>Thêm tài khoản</h3>
+  <div class="sub">Đăng nhập Google qua CLI chính thức của Antigravity để xem quota thật. Mỗi tài khoản có phiên riêng, không ảnh hưởng tài khoản đang dùng trong IDE.</div>
+  <div class="seg" id="lmode"><span class="pill"></span><button data-mode="browser">Trình duyệt</button><button data-mode="code">Dán mã</button></div>
+  <div id="lbody"></div>
+  <div class="err" id="lerr"></div>
+  <div class="act"><span style="flex:1"></span><button class="btn" id="lclose">Đóng</button><button class="btn primary" id="lgo"></button></div>
+</dialog>
+<dialog id="settingsDlg" style="width:440px">
+  <h3>Cài đặt ứng dụng</h3>
+  <div class="sub" id="appVer">Agy Quota</div>
+  <div class="srow" style="margin-top:10px">
+    <div><div class="st">Đóng cửa sổ ẩn xuống System Tray</div><div class="sd">Bật: chạy ngầm nhẹ RAM. Tắt: đóng cửa sổ là thoát hẳn app.</div></div>
+    <label class="sw"><input type="checkbox" id="sTray"><span></span></label>
+  </div>
+  <div class="srow">
+    <div><div class="st">Khởi động cùng Windows</div><div class="sd">Tự mở ngầm dưới System Tray khi đăng nhập máy.</div></div>
+    <label class="sw"><input type="checkbox" id="sAuto"><span></span></label>
+  </div>
+  <div class="srow" style="flex-direction:column;align-items:stretch;gap:8px">
+    <div><div class="st">Giao diện danh sách</div><div class="sd">Gọn: nhiều thẻ nhỏ kèm bể nước. Tập trung: chữ số lớn, chi tiết token &amp; quota.</div></div>
+    <div class="seg" id="sView" style="width:100%"><span class="pill"></span><button type="button" data-uv="classic">Gọn</button><button type="button" data-uv="focus">Tập trung</button></div>
+  </div>
+  <div class="srow" style="flex-direction:column;align-items:stretch;gap:8px">
+    <div><div class="st">Thông báo khi quota thấp</div><div class="sd">Bắn thông báo Windows khi tài khoản xuống dưới ngưỡng hoặc hết quota.</div></div>
+    <div class="seg" id="sWarn" style="width:100%"><span class="pill"></span><button type="button" data-w="0">Tắt</button><button type="button" data-w="10">≤ 10%</button><button type="button" data-w="15">≤ 15%</button><button type="button" data-w="20">≤ 20%</button></div>
+  </div>
+  <div id="hiddenWrap" style="margin-top:12px" hidden>
+    <div style="font-size:12px;color:var(--muted)">Tài khoản đã ẩn</div>
+    <div class="hlist" id="hiddenBox"></div>
+  </div>
+  <div class="err" id="sErr"></div>
+  <div class="act">
+    <button type="button" class="btn" id="openDataBtn">Thư mục dữ liệu</button>
+    <span style="flex:1"></span>
+    <button type="button" class="btn primary" id="setClose">Đóng</button>
+  </div>
+</dialog>
+
+<div id="boot" role="status" aria-live="polite">
+  <div class="ocard">
+    <div class="bicon"><svg viewBox="0 0 32 32"><use href="#i-logo"/></svg></div>
+    <h3>Đang tải tài khoản & quota…</h3>
+    <div class="ostat trying"><span class="spinner"></span><span id="bTxt">Đang khởi động…</span></div>
+  </div>
+</div>
+<div id="offline" hidden role="alertdialog" aria-labelledby="oTitle">
+  <div class="ocard">
+    <div class="oicon"><svg><use href="#i-unplug"/></svg></div>
+    <h3 id="oTitle">Mất kết nối tới Agy Quota</h3>
+    <p>Tiến trình nền của app đã dừng hoặc đang khởi động lại.<br>Dữ liệu phía sau là lần cập nhật gần nhất.</p>
+    <div class="ostat" id="oStat"><span class="spinner"></span><span id="oTxt"></span></div>
+    <button class="btn primary" id="oRetry"><svg><use href="#i-refresh"/></svg>Thử lại ngay</button>
+    <p class="ohint">Vẫn không được? Đóng cửa sổ này và mở lại app bằng <code>AgyQuota.exe</code>.</p>
+  </div>
+</div>
+<div id="tip"></div><div id="toasts"></div><div class="menu ctx" id="ctx" role="menu" hidden></div>
+
+<script>
+const $=s=>document.querySelector(s),tz=-new Date().getTimezoneOffset();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>(n=n||0)>=1e9?(n/1e9).toFixed(2)+'B':n>=1e6?(n/1e6).toFixed(2)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(Math.round(n));
+const ax=n=>n>=1e6?+(n/1e6).toFixed(1)+'M':n>=1e3?+(n/1e3).toFixed(1)+'K':String(n);
+const full=n=>Math.round(n||0).toLocaleString('vi-VN');
+const dur=s=>{s=Math.max(0,s);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60),x=Math.floor(s%60);return d?`${d}n ${h}g`:h?`${h}g ${m}p`:m?`${m}p ${x}s`:`${x}s`};
+const ago=t=>t?(Date.now()/1000-t<60?'vừa xong':dur(Date.now()/1000-t).replace(/ \d+s$/,'')+' trước'):'chưa có';
+const dt=t=>new Date(t*1000).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'});
+const api=async(p,o)=>{
+  let r;try{r=await fetch(p,o)}catch(e){goOffline();throw new Error('Mất kết nối tới app')}  // lỗi mạng = server đã dừng
+  if(NET.off)goOnline();
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j};
+
+// ---------- mất kết nối: lớp phủ + tự thử lại với thời gian chờ tăng dần
+const NET={off:false,tries:0,next:0,timer:null,tick:null};
+function goOffline(){
+  if(NET.off)return;NET.off=true;NET.tries=0;
+  const o=$('#offline');o.classList.remove('out');o.hidden=false;
+  $('#summary').innerHTML='<span class="dot" style="background:var(--bad)"></span>Mất kết nối tới app';
+  document.querySelectorAll('dialog[open]').forEach(d=>d.close());
+  schedule();NET.tick=setInterval(paintOffline,250);
+}
+function schedule(){
+  const wait=[2,4,8,15][Math.min(NET.tries,3)];NET.next=Date.now()+wait*1000;
+  clearTimeout(NET.timer);NET.timer=setTimeout(retry,wait*1000);paintOffline();
+}
+function paintOffline(trying){
+  const s=Math.max(0,Math.ceil((NET.next-Date.now())/1000));
+  $('#oStat').classList.toggle('trying',!!trying);
+  $('#oTxt').textContent=trying?'Đang kết nối lại…':`Tự thử lại sau ${s}s${NET.tries?` · đã thử ${NET.tries} lần`:''}`;
+}
+async function retry(){
+  clearTimeout(NET.timer);paintOffline(true);
+  try{const r=await fetch('/api/ping',{cache:'no-store'});if(r.ok)return goOnline()}catch(e){}
+  await new Promise(r=>setTimeout(r,500));  // để spinner hiện đủ lâu, tránh nháy
+  NET.tries++;schedule();
+}
+function goOnline(){
+  if(!NET.off)return;NET.off=false;clearTimeout(NET.timer);clearInterval(NET.tick);
+  const o=$('#offline');o.classList.add('out');setTimeout(()=>{o.hidden=true;o.classList.remove('out')},350);
+  toast('Đã kết nối lại');loadList();if(S.cur!==null)loadDetail(true).catch(()=>{});
+}
+$('#oRetry').onclick=()=>retry();
+const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const nameOf=a=>a.alias||(a.email?a.email.split('@')[0]:'Chưa xác định');
+const S={accounts:[],cur:null,range:'today',tab:'logs',page:0,size:10,detail:null,logs:null,loaded:false,ready:false,view:localStorage.ui_view==='focus'?'focus':'classic'};
+let renderedView=null,viewSaving=false;
+const vt=fn=>document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches?document.startViewTransition(fn):fn();
+
+// ---------- tiện ích animation
+const prevNum=new Map();
+function counts(root){ // [data-k][data-v]: đếm từ giá trị cũ tới giá trị mới
+  root.querySelectorAll('[data-v]').forEach(el=>{
+    const k=el.dataset.k,to=+el.dataset.v,from=prevNum.has(k)?prevNum.get(k):0,f=el.dataset.f==='fmt'?fmt:full;prevNum.set(k,to);
+    if(from===to){el.textContent=f(to);return}
+    const t0=performance.now(),D=700;
+    const step=t=>{const p=Math.min(1,(t-t0)/D),e=1-Math.pow(1-p,3);el.textContent=f(from+(to-from)*e);if(p<1)requestAnimationFrame(step)};
+    requestAnimationFrame(step);
+  });
+}
+const num=(k,v,f='full')=>`<span data-k="${esc(k)}" data-v="${v||0}" data-f="${f}">${f==='fmt'?fmt(v):full(v)}</span>`;
+function toast(msg,undo){
+  const t=document.createElement('div');t.className='toast';t.innerHTML=`<span>${esc(msg)}</span>${undo?'<button>Hoàn tác</button>':''}`;
+  if(undo)t.querySelector('button').onclick=()=>{undo();close()};
+  const close=()=>{t.classList.add('out');setTimeout(()=>t.remove(),300)};
+  $('#toasts').append(t);setTimeout(close,undo?6000:2800);
+}
+function slide(box,sel,ind){ // thanh trượt dưới nút đang chọn
+  const on=box.querySelector(sel+'.on'),p=box.querySelector(ind);if(!on||!p)return;
+  p.style.left=on.offsetLeft+'px';p.style.width=on.offsetWidth+'px';
+}
+
+// ---------- theme
+document.documentElement.dataset.theme=localStorage.theme||'dark';
+$('#theme').onclick=()=>vt(()=>{localStorage.theme=document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark'});
+
+// ---------- trạng thái quota
+const pctColor=r=>r==null?'var(--muted)':r>40?'var(--ok)':r>15?'var(--warn)':'var(--bad)';
+const until=t=>`<span data-until="${t}">${dur(t-Date.now()/1000)}</span>`;
+const gname=n=>n.replace(/\s*models?$/i,'').replace(/ and /i,' & ');
+const WIN={'5h':'5 giờ',weekly:'Tuần'};
+function qstate(a){ // bể nước = bucket thấp nhất của nhóm đầu tiên (Gemini) theo quota thật
+  const g=a.quota&&a.quota.groups&&a.quota.groups[0];
+  if(g){const bs=g.buckets.filter(b=>b.remaining!=null),low=bs.reduce((m,b)=>!m||b.remaining<m.remaining?b:m,null);
+    if(low){const r=low.remaining*100;
+      return{remain:r,color:pctColor(r),lbl:Math.round(r)+'%',chip:r<=0?`<span class="chip bad">Hết quota · mở lại sau ${low.reset?until(low.reset):'?'}</span>`:''}}}
+  if(a.quota&&a.quota.error)return{remain:null,color:'var(--muted)',lbl:'!',chip:`<span class="chip bad">${esc(a.quota.error)}</span>`};
+  if(a.exhausted_until)return{remain:0,color:'var(--bad)',lbl:'0%',chip:`<span class="chip bad">Hết quota · mở lại sau ${until(a.exhausted_until)}</span>`};
+  return{remain:null,color:'var(--accent)',lbl:'?',chip:a.logged_in||a.shared?'<span class="chip">Đang lấy quota…</span>':'<span class="chip">Chưa đăng nhập</span>'};
+}
+function qrows(a){
+  const gs=a.quota&&a.quota.groups;
+  if(!gs){
+    if(a.email&&!a.shared&&!a.logged_in)return '<button class="btn sm" data-login>Đăng nhập để xem quota</button>';
+    if(a.quota&&a.quota.error)return '<button class="btn sm" data-login>Đăng nhập lại</button>';
+    if((a.logged_in||a.shared)&&S.st&&(S.st.quota_fetching||!S.st.quota_last))return '<div class="qload"><span class="spinner"></span>Đang tải quota…</div>';
+    return '';
+  }
+  return gs.map(g=>`<div class="qg"><div class="qn">${esc(gname(g.name))}</div>${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
+    return `<div class="qb" title="${b.reset?'Làm mới lúc '+dt(b.reset):'Chưa dùng'}"><span>${WIN[b.window]||esc(b.window)}</span><div class="bar"><div style="--p:${r??0}%;background:${pctColor(r)}"></div></div><b>${r==null?'—':Math.round(r)+'%'}</b></div>`}).join('')}</div>`).join('');
+}
+const TOP=6,H=96,lvlY=r=>r==null?H+TOP+8:TOP+H*(1-r/100)-6;
+const WAVE='M0 6 Q8 0 16 6 T32 6 T48 6 T64 6 T80 6 T96 6 T112 6 V130 H0 Z';
+let tankId=0;
+function tankSVG(){
+  const id='tc'+(++tankId);
+  return `<svg class="tank" viewBox="0 0 76 108"><defs><clipPath id="${id}"><rect x="6" y="${TOP}" width="64" height="${H}" rx="18"/></clipPath></defs>
+  <rect class="glass" x="6" y="${TOP}" width="64" height="${H}" rx="18"/>
+  <g clip-path="url(#${id})"><g class="lvl" style="transform:translateY(${lvlY(null)}px)"><path class="water w2" d="${WAVE}"/><path class="water w1" d="${WAVE}" opacity=".9"/></g>
+  <g class="bub"><circle cx="24" cy="98" r="2"/><circle cx="40" cy="100" r="1.6" style="animation-delay:.9s"/><circle cx="52" cy="97" r="2.4" style="animation-delay:1.7s"/></g></g>
+  <rect class="rim" x="6" y="${TOP}" width="64" height="${H}" rx="18"/>
+  <text class="lbl" x="38" y="58" text-anchor="middle"></text><text class="sub" x="38" y="72" text-anchor="middle"></text></svg>`;
+}
+function setTank(svg,a){ // cập nhật tại chỗ để sóng không bị giật và mực nước trôi mượt
+  const q=qstate(a);
+  svg.style.setProperty('--w',q.color);
+  svg.classList.toggle('live',!!(a.last_active&&Date.now()/1000-a.last_active<600&&q.remain));
+  svg.querySelector('.lbl').textContent=q.lbl;svg.querySelector('.sub').textContent=q.remain==null?'chưa có quota':'còn lại';
+  requestAnimationFrame(()=>requestAnimationFrame(()=>svg.querySelector('.lvl').style.transform=`translateY(${lvlY(q.remain)}px)`));
+}
+function spark(v){const m=Math.max(1,...v),w=100/v.length;
+  return `<svg class="spark" viewBox="0 0 100 26" preserveAspectRatio="none">${v.map((x,i)=>{const h=x?Math.max(2,x/m*24):1;return `<rect x="${i*w+.5}" y="${26-h}" width="${w-1}" height="${h}" rx=".8" fill="${x?'var(--accent)':'var(--track)'}"/>`}).join('')}</svg>`}
+
+// ---------- danh sách (cập nhật theo khoá email, không dựng lại cả lưới)
+const cards=new Map();
+function syncViewUI(){
+  document.querySelectorAll('#viewSeg button[data-view]').forEach(b=>{
+    const on=b.dataset.view===S.view;
+    b.classList.toggle('on',on);b.setAttribute('aria-selected',on);
+  });
+  requestAnimationFrame(()=>slide($('#viewSeg'),'button','.pill'));
+}
+async function setView(v,save){
+  v=v==='focus'?'focus':'classic';
+  const changed=v!==S.view;
+  S.view=v;localStorage.ui_view=v;syncViewUI();
+  if(changed&&S.ready)vt(()=>renderList());
+  if(save){
+    viewSaving=true;
+    try{const np=await post('/api/settings',{ui_view:v});if(S.st)S.st.prefs=np;if(!$('#settingsDlg').hidden)renderSettings()}
+    catch(e){toast('Không lưu được giao diện: '+e.message)}
+    finally{viewSaving=false}
+  }
+}
+function focusQuotaHTML(a){
+  const gs=a.quota&&a.quota.groups;
+  if(!gs){
+    if(a.email&&!a.shared&&!a.logged_in)return '<button class="btn" data-login>Đăng nhập để xem quota</button>';
+    if(a.quota&&a.quota.error)return '<button class="btn" data-login>Đăng nhập lại</button>';
+    if((a.logged_in||a.shared)&&S.st&&(S.st.quota_fetching||!S.st.quota_last))return '<div class="qload"><span class="spinner"></span>Đang tải quota…</div>';
+    return '';
+  }
+  return `<div class="fqgroups">${gs.map(g=>`<div class="fqg"><div class="fqgn">${esc(gname(g.name))}<span>cập nhật ${ago(a.quota.fetched)}</span></div>${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
+    return `<div class="fqb"><span class="fw">${WIN[b.window]||esc(b.window)}</span><div class="bar"><div style="--p:${r??0}%;background:${pctColor(r)}"></div></div><b style="color:${pctColor(r)}">${r==null?'—':Math.round(r)+'%'}</b></div><div class="fqrs">${b.reset?'Làm mới sau '+until(b.reset)+' · '+dt(b.reset):'Chưa dùng'}</div>`}).join('')}</div>`).join('')}</div>`;
+}
+const FWAVE='M0 8 Q25 0 50 8 T100 8 T150 8 T200 8 T250 8 T300 8 V160 H0 Z';
+const fLvlY=r=>r==null?148:134*(1-r/100);
+function focusHTML(a){
+  const q=qstate(a),t=a.today,k=a.email,proc=t.input+t.output+t.cache_read+t.cache_write,cacheTot=t.cache_read+t.cache_write;
+  const hit=t.cache_read/Math.max(1,t.input+t.cache_read+t.cache_write)*100;
+  const g0=a.quota&&a.quota.groups&&a.quota.groups[0];
+  const low=g0?g0.buckets.filter(b=>b.remaining!=null).reduce((m,b)=>!m||b.remaining<m.remaining?b:m,null):null;
+  const qSub=!a.email?'Chưa gán tài khoản':q.remain===0&&low?`Hết quota · mở lại sau ${low.reset?until(low.reset):'?'}`
+    :low&&low.reset?`Làm mới sau ${until(low.reset)}`:q.remain!=null?'Chưa sử dụng'
+    :a.quota&&a.quota.error?esc(a.quota.error):a.exhausted_until?`Hết quota · mở lại sau ${until(a.exhausted_until)}`
+    :(a.logged_in||a.shared)?'Đang lấy quota từ server…':'Chưa đăng nhập';
+  const ch=a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>';
+  const qRows=focusQuotaHTML(a);
+  const live=!!(a.last_active&&Date.now()/1000-a.last_active<600&&q.remain);
+  return `<div class="fhead"><div><div class="fname">${esc(nameOf(a))}</div>${a.email&&a.alias?`<div class="fmail">${esc(a.email)}</div>`:''}</div>${ch?`<div class="chips">${ch}</div>`:''}</div>
+    <div class="fhero">
+      <div class="fbox fquota">
+        <svg class="ftank${live?' live':''}" viewBox="0 0 200 140" preserveAspectRatio="none" style="--w:${q.color}">
+          <g class="lvl" style="transform:translateY(${fLvlY(q.remain)}px)"><path class="water fw2" d="${FWAVE}"/><path class="water fw1" d="${FWAVE}"/></g>
+          <g class="bub"><circle cx="48" cy="132" r="3"/><circle cx="105" cy="135" r="2.2" style="animation-delay:.9s"/><circle cx="152" cy="130" r="3.4" style="animation-delay:1.7s"/></g>
+        </svg>
+        <div class="fqtxt"><div class="flbl">Quota còn lại</div><div class="fbig">${esc(q.lbl)}</div><div class="fsub">${qSub}</div></div>
+      </div>
+      <div class="fbox ftok"><div class="flbl">Token đã dùng hôm nay</div><div class="fbig" title="${full(proc)} token">${num(k+'ft',proc,'fmt')}</div><div class="fsub">${num(k+'fr',t.requests)} lượt gọi${proc?` · Cache hit ${hit.toFixed(1)}%`:''}</div>
+        <div class="fbreak"><span>Input <b title="${full(t.input)}">${fmt(t.input)}</b></span><span>Output <b title="${full(t.output)}">${fmt(t.output)}</b></span><span>Cache <b title="Read: ${full(t.cache_read)} · Write: ${full(t.cache_write)}">${fmt(cacheTot)}</b></span></div>
+      </div>
+    </div>
+    ${qRows}
+    <div class="ffoot"><span>Hoạt động: <b>${ago(a.last_active)}</b></span>${spark(a.spark)}<span class="fmore">Xem chi tiết →</span></div>`;
+}
+function bodyHTML(a){const q=qstate(a),t=a.today,k=a.email,ch=a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>';
+  return `<div class="name">${esc(nameOf(a))}</div>${a.email&&a.alias?`<div class="mail">${esc(a.email)}</div>`:''}
+    ${ch?`<div class="chips">${ch}</div>`:''}
+    ${qrows(a)}
+    <div class="kv"><span>Hôm nay</span><b>${num(k+'tr',t.requests)} lượt · ${num(k+'tt',t.input+t.output+t.cache_read+t.cache_write,'fmt')} token</b></div>
+    <div class="kv"><span>Hoạt động</span><b>${ago(a.last_active)}</b></div>${spark(a.spark)}`}
+function renderList(){
+  const box=$('#cards'),L=S.accounts,seen=new Set(),focus=S.view==='focus';
+  box.classList.toggle('focus-grid',focus);
+  if(renderedView!==S.view){cards.clear();box.innerHTML='';renderedView=S.view}
+  box.querySelectorAll('.skel,.emptybox').forEach(e=>e.remove());
+  L.forEach((a,i)=>{
+    let c=cards.get(a.email);
+    if(!c){
+      const el=document.createElement('div');el.className=(focus?'acc focus enter':'acc enter');el.style.setProperty('--d',i*70+'ms');el.dataset.email=a.email;
+      el.innerHTML=(focus?'<div class="fbody"></div>':(a.email?tankSVG():'')+'<div class="body"></div>')+(a.email?'<button class="gear" title="Cài đặt tài khoản"><svg><use href="#i-gear"/></svg></button>':'');
+      el.addEventListener('animationend',ev=>{if(ev.target===el)el.classList.remove('enter')});
+      c={el,html:''};cards.set(a.email,c);
+    }
+    const h=focus?focusHTML(a):bodyHTML(a);
+    if(h!==c.html){c.html=h;const b=c.el.querySelector(focus?'.fbody':'.body');b.innerHTML=h;counts(b)}
+    if(!focus){const tk=c.el.querySelector('.tank');if(tk)setTank(tk,a)}
+    if(box.children[i]!==c.el)box.insertBefore(c.el,box.children[i]||null);
+    seen.add(a.email);
+  });
+  for(const [e,c] of cards)if(!seen.has(e)){cards.delete(e);c.el.classList.add('leave');setTimeout(()=>c.el.remove(),300)}
+  if(!L.length)box.insertAdjacentHTML('beforeend',`<div class="emptybox">Chưa có tài khoản nào.<br>Đăng nhập tài khoản Google bạn dùng cho Antigravity.<br><button class="btn primary" onclick="openLogin()"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button></div>`);
+  const real=L.filter(a=>a.email),ex=real.filter(a=>qstate(a).remain===0).length,tr=L.reduce((s,a)=>s+a.today.requests,0);
+  S.sumHTML=`<b>${real.length}</b> tài khoản${ex?` · <b style="color:var(--bad)">${ex}</b> hết quota`:''} · <b>${full(tr)}</b> lượt hôm nay`;
+}
+$('#viewSeg').onclick=e=>{const b=e.target.closest('[data-view]');if(b&&b.dataset.view!==S.view)setView(b.dataset.view,true)};
+syncViewUI();
+$('#cards').addEventListener('click',e=>{
+  const card=e.target.closest('.acc');if(!card)return;
+  const a=S.accounts.find(x=>x.email===card.dataset.email);if(!a)return;
+  if(e.target.closest('.gear'))return openDlg(a);
+  if(e.target.closest('[data-login]'))return openLogin(a.email);
+  openDetail(a.email);
+});
+
+// ---------- chi tiết
+const RANGES=[['today','Hôm nay'],['7d','7 ngày'],['30d','30 ngày'],['all','Tất cả']];
+$('#ranges').insertAdjacentHTML('beforeend',RANGES.map(([k,l])=>`<button data-range="${k}">${l}</button>`).join(''));
+const acc=()=>S.accounts.find(a=>a.email===S.cur)||{email:S.cur,alias:'',current:[],today:{}};
+const q=()=>`email=${encodeURIComponent(S.cur)}&range=${S.range}&tz=${tz}`;
+function detailSkeleton(){ // khung xương trong lúc tải, thay vì các khung rỗng
+  const cell=(a,b)=>`<div><div class="sk" style="width:${a}%"></div><div class="sk" style="height:${b}px;width:55%;margin-top:10px"></div></div>`;
+  $('#qbox').innerHTML='';$('#k1').innerHTML=cell(45,24).repeat(4);$('#k2').innerHTML=cell(35,14).repeat(4);
+  $('#chartLbl').innerHTML='<div class="sk" style="width:90px"></div>';
+  $('#chart').innerHTML=`<div style="display:flex;align-items:flex-end;gap:10px;height:150px">${[30,55,20,75,45,90,35,60,25,70].map(h=>`<div class="sk" style="flex:1;height:${h}%"></div>`).join('')}</div>`;
+  $('#tbl').innerHTML=`<div style="padding:12px 16px">${'<div class="sk" style="height:14px;margin:12px 0"></div>'.repeat(6)}</div>`;$('#foot').innerHTML='';
+}
+function openDetail(email){S.cur=email;S.page=0;S.tab='logs';S.detail=null;S.qkey=null;S.key=null;detailSkeleton();
+  vt(()=>{$('#list').hidden=true;$('#detail').hidden=false;scrollTo(0,0)});loadDetail(true).catch(()=>{})}
+$('#back').onclick=()=>{S.cur=null;vt(()=>{$('#detail').hidden=true;$('#list').hidden=false;renderList();setSummary();syncViewUI()})};
+$('#dEdit').onclick=()=>openDlg(acc());
+async function loadDetail(anim){
+  const [d,l]=await Promise.all([api('/api/account?'+q()),api(`/api/logs?${q()}&page=${S.page}&size=${S.size}`)]);
+  const key=JSON.stringify([d,l]);if(!anim&&key===S.key)return renderHead();  // không đổi -> không vẽ lại
+  S.key=key;S.detail=d;S.logs=l;renderDetail(anim);
+}
+function renderHead(){
+  const a=acc(),qs=qstate(a);
+  $('#dName').textContent=nameOf(a);
+  $('#dMail').innerHTML=esc(a.email||'Các lượt gọi chưa gán được tài khoản')+(a.email&&qs.chip?' '+qs.chip:'');
+  $('#dEdit').hidden=!a.email;
+  if(S.detail)renderQuota();
+}
+function renderDetail(anim){
+  const a=acc(),t=S.detail.totals,qs=qstate(a),k=S.cur+S.range;
+  renderHead();$('#csv').href='/api/export.csv?'+q();
+  document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('on',b.dataset.range===S.range));slide($('#ranges'),'button','.pill');
+  const proc=t.input+t.output+t.cache_read+t.cache_write,hit=t.cache_read/Math.max(1,t.input+t.cache_read+t.cache_write)*100;
+  $('#k1').innerHTML=`<div><div class="l">Tổng lượt gọi</div><div class="v">${num(k+'r',t.requests)}</div></div>
+    <div><div class="l">Token xử lý</div><div class="v" title="${full(proc)}">${num(k+'p',proc,'fmt')}</div></div>
+    <div><div class="l">Tỉ lệ cache hit</div><div class="v">${proc?hit.toFixed(1)+'%':'—'}</div></div>
+    <div><div class="l">Lần gọi gần nhất</div><div class="v" style="font-size:20px">${t.last?ago(t.last):'—'}</div></div>`;
+  $('#k2').innerHTML=[['Input mới','input'],['Output','output'],['Cache write','cache_write'],['Cache hit','cache_read']]
+    .map(([l,f])=>`<div><div class="l">${l}</div><div class="v" title="${full(t[f])}">${num(k+f,t[f],'fmt')}</div></div>`).join('');
+  counts($('#k1'));counts($('#k2'));
+  renderChart(anim);renderTable(anim);
+}
+function renderQuota(){ // khối quota thật ở đầu màn chi tiết
+  const a=acc(),gs=a.quota&&a.quota.groups,key=JSON.stringify([a.email,gs,a.quota&&a.quota.error,a.logged_in,a.shared]);
+  if(key===S.qkey)return;S.qkey=key;
+  if(!a.email)return $('#qbox').innerHTML='';
+  if(!gs)return $('#qbox').innerHTML=`<div class="qmsg">${a.quota&&a.quota.error?esc(a.quota.error)+'.':a.logged_in||a.shared?'<span class="spinner"></span>Đang lấy quota từ server…':'Chưa đăng nhập tài khoản này nên chưa có quota thật.'}<span style="flex:1"></span>${a.logged_in||a.shared?'':'<button class="btn sm" onclick="openLogin(acc().email)">Đăng nhập</button>'}</div>`;
+  $('#qbox').innerHTML=`<div id="qpanel">${gs.map(g=>`<div><div class="gn">${esc(gname(g.name))}<span>cập nhật ${ago(a.quota.fetched)}</span></div>${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
+    return `<div class="qb"><span>${WIN[b.window]||esc(b.window)}</span><div class="bar"><div style="--p:${r??0}%;background:${pctColor(r)}"></div></div><b>${r==null?'—':Math.round(r)+'%'}</b></div><div class="rs">${b.reset?'Làm mới sau '+until(b.reset)+' · '+dt(b.reset):'Chưa dùng'}</div>`}).join('')}</div>`).join('')}</div>`;
+}
+function renderChart(anim){
+  const d=S.detail,ser=d.series,hourly=d.step===3600;
+  $('#chartLbl').textContent='Token · '+(hourly?'theo giờ':d.step===86400?'theo ngày':'theo tuần');
+  const W=1180,Ht=170,L=52,T=8,B=22,pw=W-L-6,ph=Ht-T-B,max=Math.max(1,...ser.map(s=>s[2]));
+  const e=10**Math.floor(Math.log10(max)),top=[1,2,2.5,5,10].map(x=>x*e).find(x=>x>=max),bw=pw/Math.max(1,ser.length),ev=Math.ceil(ser.length/10);
+  let s=`<svg viewBox="0 0 ${W} ${Ht}" width="100%">`;
+  [0,.5,1].forEach(f=>{const y=T+ph*(1-f);s+=`<line x1="${L}" x2="${W}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="${f?'3 4':''}"/><text x="${L-8}" y="${y+4}" text-anchor="end">${ax(top*f)}</text>`});
+  ser.forEach(([t,n,tok],i)=>{const x=L+i*bw,h=tok/top*ph,w=Math.min(34,bw*.62);
+    if(i%ev===0){const dd=new Date(t*1000);s+=`<text x="${x+bw/2}" y="${Ht-5}" text-anchor="middle">${hourly?String(dd.getHours()).padStart(2,'0')+':00':dd.toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})}</text>`}
+    if(tok)s+=`<rect class="b" id="b${i}" x="${x+(bw-w)/2}" y="${T+ph-h}" width="${w}" height="${Math.max(h,1.5)}" rx="3" style="animation-delay:${i*18}ms"/>`;
+    s+=`<rect x="${x}" y="${T}" width="${bw}" height="${ph}" fill="transparent" data-c="${i}"/>`});
+  const box=$('#chartBox');box.classList.toggle('grow',!!anim);$('#chart').innerHTML=s+'</svg>';
+  const tp=$('#tip');let hov=null;
+  $('#chart').onmousemove=ev2=>{const el=ev2.target.closest('[data-c]');hov&&hov.classList.remove('hov');if(!el){tp.style.opacity=0;return}
+    const i=+el.dataset.c,[t,n,tok]=ser[i];hov=document.getElementById('b'+i);hov&&hov.classList.add('hov');
+    tp.innerHTML=`<b>${hourly?dt(t):new Date(t*1000).toLocaleDateString('vi-VN')}</b><br>${full(n)} lượt · ${full(tok)} token`;
+    tp.style.opacity=1;tp.style.left=Math.min(ev2.clientX+14,innerWidth-200)+'px';tp.style.top=ev2.clientY+14+'px'};
+  $('#chart').onmouseleave=()=>{tp.style.opacity=0;hov&&hov.classList.remove('hov')};
+}
+const hr=r=>{const den=r.input+r.cache_read+r.cache_write;return den?(r.cache_read/den*100).toFixed(1)+'%':'—'};
+function renderTable(anim){
+  const d=S.detail,l=S.logs;
+  if(!$('#tabs button'))$('#tabs').insertAdjacentHTML('beforeend','<button data-tab="logs">Request Logs<span class="n" id="nLogs"></span></button><button data-tab="models">Models<span class="n" id="nModels"></span></button>');
+  $('#nLogs').textContent=full(l.total);$('#nModels').textContent=d.models.length;
+  document.querySelectorAll('[data-tab]').forEach(b=>b.classList.toggle('on',b.dataset.tab===S.tab));slide($('#tabs'),'button','.ul');
+  const fade=anim?' class="fade"':'';
+  if(S.tab==='models'){
+    $('#tbl').innerHTML=d.models.length?`<table><thead><tr><th>Model</th><th class="r">Lượt gọi</th><th class="r">Input mới</th><th class="r">Output</th><th class="r">Cache hit</th><th class="r">Cache write</th><th class="r">Hit rate</th><th class="r">Gần nhất</th></tr></thead><tbody${fade}>${d.models.map((m,i)=>`<tr style="animation-delay:${i*30}ms"><td class="mono">${esc(m.model)}</td><td class="r">${full(m.requests)}</td><td class="r">${fmt(m.input)}</td><td class="r">${fmt(m.output)}</td><td class="r">${fmt(m.cache_read)}</td><td class="r">${fmt(m.cache_write)}</td><td class="r">${hr(m)}</td><td class="r">${ago(m.last)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Không có dữ liệu</div>';
+    $('#foot').innerHTML='';return;
+  }
+  const today=S.range==='today';
+  $('#tbl').innerHTML=l.rows.length?`<table><thead><tr><th>Thời gian</th><th>Nguồn</th><th>Model</th><th>Hội thoại</th><th class="r">Input mới</th><th class="r">Output</th><th class="r">Cache hit</th><th class="r">Cache write</th><th class="r">Hit rate</th></tr></thead><tbody${fade}>${l.rows.map((r,i)=>`<tr style="animation-delay:${i*22}ms"><td>${today?new Date(r.ts*1000).toLocaleTimeString('vi-VN'):dt(r.ts)}</td><td><span class="chip">${esc(r.source)}</span></td><td class="mono">${esc(r.model)}</td><td class="t" title="${esc(r.conv)}">${esc(r.conv)}</td><td class="r">${full(r.input)}</td><td class="r">${full(r.output)}</td><td class="r">${fmt(r.cache_read)}</td><td class="r">${full(r.cache_write)}</td><td class="r">${hr(r)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">Không có lượt gọi trong khoảng này</div>';
+  const pages=Math.max(1,Math.ceil(l.total/S.size)),from=l.total?S.page*S.size+1:0,to=Math.min(l.total,(S.page+1)*S.size);
+  $('#foot').innerHTML=`<div class="foot-l"><span>${l.total?`<b>${full(from)}–${full(to)}</b> / ${full(l.total)} bản ghi`:'0 bản ghi'}</span><span class="fsep"></span>
+    <div class="dd" id="sizeDD">
+      <button class="btn sm dd-btn" id="sizeBtn" aria-haspopup="listbox" aria-expanded="false"><span>${S.size} / trang</span><svg class="chev"><use href="#i-chev"/></svg></button>
+      <div class="menu up" id="sizeMenu" role="listbox" hidden>
+        <div class="mh">Hiển thị mỗi trang</div>
+        ${[10,25,50,100].map(n=>`<button role="option" data-sz="${n}" aria-selected="${n===S.size}">${n} dòng<svg class="ck"><use href="#i-check"/></svg></button>`).join('')}
+      </div>
+    </div></div>
+    <div class="pager">
+      <button class="btn icon" data-pg="-1" title="Trang trước" ${S.page<=0?'disabled':''}><svg><use href="#i-back"/></svg></button>
+      <label class="pgbox" title="Nhập số trang rồi nhấn Enter"><input id="pg" type="number" inputmode="numeric" min="1" max="${pages}" value="${S.page+1}" aria-label="Trang"><span>/ ${full(pages)}</span></label>
+      <button class="btn icon nxt" data-pg="1" title="Trang sau" ${S.page>=pages-1?'disabled':''}><svg><use href="#i-back"/></svg></button>
+    </div>`;
+  $('#sizeBtn').onclick=e=>{e.stopPropagation();sizeMenu($('#sizeMenu').hidden)};
+  $('#sizeMenu').onkeydown=e=>{
+    const items=[...document.querySelectorAll('#sizeMenu button')],i=items.indexOf(document.activeElement);
+    if(e.key==='Escape'){sizeMenu(false);$('#sizeBtn').focus()}
+    else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()}
+  };
+  $('#sizeMenu').onclick=e=>{
+    const b=e.target.closest('[data-sz]');if(!b)return;const n=+b.dataset.sz;
+    sizeMenu(false);if(!e.detail)$('#sizeBtn').focus();
+    if(n!==S.size){S.size=n;S.page=0;loadDetail(true)}
+  };
+  const pg=$('#pg');
+  pg.onfocus=()=>pg.select();
+  pg.onkeydown=e=>{if(e.key==='Enter')pg.blur()};
+  pg.onchange=()=>{const p=Math.min(pages,Math.max(1,parseInt(pg.value,10)||1));pg.value=p;if(p-1!==S.page){S.page=p-1;loadDetail(true)}};
+}
+function sizeMenu(open){
+  const m=$('#sizeMenu'),b=$('#sizeBtn');if(!m||!b)return;
+  m.hidden=!open;b.setAttribute('aria-expanded',open);
+  if(open)(m.querySelector('[aria-selected=true]')||m.querySelector('button')).focus();
+}
+$('#detail').addEventListener('click',e=>{
+  const r=e.target.closest('[data-range]');if(r){S.range=r.dataset.range;S.page=0;slideTo(r);return loadDetail(true)}
+  const t=e.target.closest('[data-tab]');if(t){S.tab=t.dataset.tab;return renderTable(true)}
+  const p=e.target.closest('[data-pg]');if(p&&!p.disabled){S.page+=+p.dataset.pg;return loadDetail(true)}
+});
+function slideTo(btn){document.querySelectorAll('[data-range]').forEach(b=>b.classList.toggle('on',b===btn));slide($('#ranges'),'button','.pill')}
+
+// ---------- cài đặt tài khoản (tên, đăng xuất, ẩn)
+let editing=null;
+function openDlg(a){
+  editing=a;const f=$('#form');f.reset();$('#dlgErr').textContent='';
+  $('#dlgTitle').textContent='Cài đặt tài khoản';$('#dlgSub').textContent=a.email;f.alias.value=a.alias;
+  $('#logout').hidden=!a.logged_in;$('#relogin').hidden=a.logged_in||a.shared;
+  $('#dlgHint').textContent=a.logged_in?`Đã đăng nhập trong app${a.quota?' · quota cập nhật '+ago(a.quota.fetched):''}. Quota tự cập nhật mỗi 5 phút.`:
+    a.shared?'Tài khoản này đang đăng nhập trong Antigravity nên app lấy quota trực tiếp.':'Chưa đăng nhập: chỉ có thống kê sử dụng từ log, chưa có quota thật.';
+  $('#dlg').showModal();f.alias.focus();
+}
+$('#add').onclick=()=>openLogin();
+$('#cancel').onclick=()=>$('#dlg').close();
+$('#relogin').onclick=()=>{$('#dlg').close();openLogin(editing.email)};
+$('#logout').onclick=async()=>{
+  const a=editing;$('#logout').disabled=true;
+  try{await post('/api/logout',{email:a.email});$('#dlg').close();toast(`Đã đăng xuất ${nameOf(a)}`);loadList()}
+  catch(err){$('#dlgErr').textContent=err.message}finally{$('#logout').disabled=false}
+};
+$('#form').onsubmit=async e=>{
+  e.preventDefault();$('#save').disabled=true;
+  try{await post('/api/account-settings',{email:editing.email,alias:e.target.alias.value});
+    $('#dlg').close();toast('Đã lưu');await loadList();if(S.cur!==null)loadDetail(false);
+  }catch(err){$('#dlgErr').textContent=err.message}finally{$('#save').disabled=false}
+};
+
+// ---------- đăng nhập: trình duyệt (OAuth) hoặc dán mã (agy login --no-browser)
+const L={mode:'browser',id:null,url:null,hint:'',step:'idle',timer:null};
+function openLogin(hint){
+  Object.assign(L,{id:null,url:null,hint:hint||'',step:'idle'});$('#lerr').textContent='';
+  $('#login').showModal();renderLogin();
+}
+function renderLogin(){
+  document.querySelectorAll('#lmode button').forEach(b=>{b.classList.toggle('on',b.dataset.mode===L.mode);b.disabled=L.step!=='idle'});
+  requestAnimationFrame(()=>slide($('#lmode'),'button','.pill'));
+  const hint=`<label style="display:block;font-size:12px;color:var(--muted);margin:14px 0 5px">Email <span style="opacity:.7">(không bắt buộc)</span></label>
+    <input id="lemail" type="email" style="width:100%" placeholder="ten@gmail.com" value="${esc(L.hint)}" autocomplete="off">
+    <div class="hint">Bạn chọn tài khoản trên trang Google — app tự nhận email sau khi đăng nhập. Nhập email ở đây để ${L.mode==='code'?'Google chọn sẵn đúng tài khoản':'app nhắc nếu bạn đăng nhập nhầm tài khoản'}.</div>`;
+  const wait=t=>`<div class="lstate"><span class="spinner"></span>${t}</div>`;
+  const link=L.url?`<div class="linkbox"><input readonly value="${esc(L.url)}"><a class="btn" href="${esc(L.url)}" target="_blank">Mở</a><button class="btn" id="lcopy">Sao chép</button></div>`:'';
+  let body='',go='',goOn=true;
+  if(L.step==='done'){body=`<svg class="okmark" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22"/><path d="M15 27l7 7 15-16"/></svg><div style="text-align:center">Đã thêm <b>${esc(L.email)}</b></div>`;go='Xong'}
+  else if(L.mode==='browser'){
+    if(L.step==='idle'){body=hint+'<div class="hint">Trình duyệt sẽ mở trang đăng nhập Google. Đăng nhập xong, quay lại đây.</div>';go='Mở trình duyệt'}
+    else{body=wait('Đang chờ bạn đăng nhập trong trình duyệt…')+(L.url?'<div class="hint">Không thấy trình duyệt mở? Dùng link dưới:</div>'+link:'');go='Đang chờ…';goOn=false}
+  }else{
+    if(L.step==='idle'){body=hint+'<div class="hint">1. Bấm “Lấy link”, mở link và đăng nhập Google.<br>2. Google hiện mã xác thực — sao chép và dán vào đây.</div>';go='Lấy link'}
+    else if(L.step==='code'){body=link+'<label style="display:block;font-size:12px;color:var(--muted);margin:14px 0 5px">Mã xác thực (hoặc cả URL callback)</label><input id="lcode" style="width:100%" placeholder="4/0Ab…" autocomplete="off">';go='Xác nhận'}
+    else{body=wait('Đang xác thực…');go='Đang xác thực…';goOn=false}
+  }
+  $('#lbody').innerHTML=body;$('#lgo').textContent=go;$('#lgo').disabled=!goOn;
+  const le=$('#lemail');if(le)le.oninput=()=>L.hint=le.value.trim();
+  const c=$('#lcopy');if(c)c.onclick=()=>{navigator.clipboard.writeText(L.url);c.textContent='Đã chép'};
+  const i=$('#lcode');if(i){i.focus();i.onkeydown=e=>{if(e.key==='Enter')$('#lgo').click()}}
+}
+$('#lmode').onclick=e=>{const b=e.target.closest('[data-mode]');if(b&&L.step==='idle'){L.mode=b.dataset.mode;renderLogin()}};
+$('#lgo').onclick=async()=>{
+  $('#lerr').textContent='';
+  if(L.step==='done')return $('#login').close();
+  try{
+    if(L.step==='idle'){
+      if(L.hint&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(L.hint)){$('#lerr').textContent='Email không hợp lệ (hoặc để trống)';return $('#lemail').focus()}
+      $('#lgo').disabled=true;const r=await post('/api/login/start',{mode:L.mode});
+      if(r.state==='error')throw new Error(r.error);
+      L.id=r.id;L.url=r.url&&L.hint?r.url+'&login_hint='+encodeURIComponent(L.hint):r.url;  // Google chọn sẵn tài khoản
+      L.step=L.mode==='code'?'code':'wait';renderLogin();poll();
+    }else if(L.step==='code'){
+      const code=$('#lcode').value.trim();if(!code){$('#lerr').textContent='Hãy dán mã xác thực';return}
+      L.step='verify';renderLogin();await post('/api/login/code',{id:L.id,code});
+    }
+  }catch(err){$('#lerr').textContent=err.message;L.step=L.id&&L.mode==='code'?'code':'idle';renderLogin()}
+};
+function poll(){
+  clearTimeout(L.timer);
+  L.timer=setTimeout(async()=>{
+    if(!L.id)return;
+    try{const s=await api('/api/login/status?id='+L.id);
+      if(s.state==='waiting')return poll();
+      L.id=null;
+      if(s.state==='done'){L.step='done';L.email=s.email;renderLogin();loadList();
+        if(L.hint&&s.email!==L.hint.toLowerCase()){$('#lerr').textContent=`Lưu ý: bạn đã đăng nhập ${s.email}, không phải ${L.hint}. Tài khoản ${s.email} vẫn được thêm.`;return}
+        toast(`Đã đăng nhập ${s.email}`);setTimeout(()=>{if(L.step==='done')$('#login').close()},1800)}
+      else{L.step='idle';renderLogin();$('#lerr').textContent=/invalid_grant|malformed/i.test(s.error||'')?'Mã xác thực sai hoặc đã hết hạn. Bấm “Lấy link” để thử lại.':s.error||'Đăng nhập thất bại'}
+    }catch(e){L.id=null;L.step='idle';renderLogin();$('#lerr').textContent=e.message}
+  },1200);
+}
+$('#lclose').onclick=()=>$('#login').close();
+$('#login').addEventListener('close',()=>{clearTimeout(L.timer);if(L.id){post('/api/login/cancel',{id:L.id});L.id=null}});
+$('#hide').onclick=async()=>{
+  const a=editing;$('#dlg').close();await post('/api/account-settings',{email:a.email,hidden:true});
+  if(S.cur===a.email)$('#back').click();
+  toast(`Đã ẩn ${nameOf(a)}`,async()=>{await post('/api/account-settings',{email:a.email,hidden:false});loadList()});loadList();
+};
+
+// ---------- làm mới
+let refreshing=false;
+$('#refresh').onclick=async()=>{
+  if(refreshing)return;refreshing=true;$('#refresh').classList.add('spin');
+  try{const t0=Date.now()/1000;await post('/api/rescan');await new Promise(r=>setTimeout(r,600));
+    for(let i=0;i<80;i++){ // chờ quét log xong và quota của các tài khoản đã đăng nhập được hỏi lại
+      const r=await api('/api/accounts?tz='+tz),q=r.accounts.filter(a=>a.logged_in||a.shared);
+      if(!r.status.scanning&&q.every(a=>a.quota&&a.quota.fetched>=t0-1))break;await new Promise(r=>setTimeout(r,500))}
+    await loadList();if(S.cur!==null)await loadDetail(false);toast('Đã cập nhật dữ liệu mới nhất');
+  }catch(e){toast('Không làm mới được: '+e.message)}finally{refreshing=false;$('#refresh').classList.remove('spin')}
+};
+
+// ---------- tải dữ liệu
+function renderSys(m){
+  const el=$('#sys');
+  if(!m){el.hidden=true;return}
+  el.hidden=false;
+  el.innerHTML=`RAM <b>${m.ram_mb} MB</b> · CPU <b>${m.cpu_pct}%</b>`;
+  el.title=`Tiến trình AgyQuota (PID ${m.pid})\nRAM (Working Set): ${m.ram_mb} MB · Private: ${m.priv_mb} MB\nCPU: ${m.cpu_pct}% · DB: ${m.db_mb} MB · Uptime: ${dur(m.uptime)}`;
+}
+function setSummary(){
+  const st=S.st||{},now=Date.now()/1000,tv=$('#topVer');
+  if(tv&&st.version){tv.textContent='v'+st.version;tv.hidden=false}
+  renderSys(st.sys);
+  $('#agyWarn').hidden=st.agy_ok!==false;
+  const busy=st.scanning||st.quota_fetching;
+  const msg=st.scanning?`Đang quét ${st.done}/${st.total}…`:st.quota_fetching?(st.quota_total?`Đang cập nhật quota (${st.quota_done}/${st.quota_total})…`:'Đang cập nhật quota…'):(S.sumHTML||'');
+  $('#autoBtn').title=st.quota_last?`Quota cập nhật ${ago(st.quota_last)}${st.quota_next?' · lần tới sau '+dur(Math.max(st.quota_next-now,0)):' · tự động: tắt'}`:'Tự động hỏi lại quota từ server';
+  $('#summary').innerHTML=`<span class="dot ${busy?'busy':''}"></span><span>${msg}</span>`;
+}
+// ---------- cài đặt ứng dụng
+function renderSettings(){
+  const st=S.st||{},p=st.prefs||{},hs=st.hidden_accounts||[];
+  $('#appVer').textContent=`Phiên bản v${st.version||'1.0.0'}`;
+  $('#sTray').checked=p.close_to_tray!==false;
+  $('#sAuto').checked=!!p.autostart;
+  const wt=p.notify_threshold??15;
+  document.querySelectorAll('#sWarn button').forEach(b=>b.classList.toggle('on',+b.dataset.w===wt));
+  requestAnimationFrame(()=>slide($('#sWarn'),'button','.pill'));
+  const uv=p.ui_view||S.view;
+  document.querySelectorAll('#sView button').forEach(b=>b.classList.toggle('on',b.dataset.uv===uv));
+  requestAnimationFrame(()=>slide($('#sView'),'button','.pill'));
+  $('#hiddenWrap').hidden=!hs.length;
+  $('#hiddenBox').innerHTML=hs.map(h=>`<div class="hitem"><span>${esc(h.alias?`${h.alias} (${h.email})`:h.email)}</span><button type="button" class="btn sm" data-unhide="${esc(h.email)}">Hiện lại</button></div>`).join('');
+}
+$('#settingsBtn').onclick=()=>{$('#sErr').textContent='';$('#settingsDlg').showModal();renderSettings()};
+$('#setClose').onclick=()=>$('#settingsDlg').close();
+$('#openDataBtn').onclick=()=>post('/api/open-data').catch(e=>$('#sErr').textContent=e.message);
+async function savePref(patch,rollback){
+  $('#sErr').textContent='';
+  try{const np=await post('/api/settings',patch);if(S.st)S.st.prefs=np;renderSettings();toast('Đã lưu cài đặt')}
+  catch(e){$('#sErr').textContent=e.message;if(rollback)rollback()}
+}
+$('#sTray').onchange=e=>savePref({close_to_tray:e.target.checked},()=>{e.target.checked=!e.target.checked});
+$('#sAuto').onchange=e=>savePref({autostart:e.target.checked},()=>{e.target.checked=!e.target.checked});
+$('#sWarn').onclick=e=>{const b=e.target.closest('[data-w]');if(b)savePref({notify_threshold:+b.dataset.w})};
+$('#sView').onclick=e=>{const b=e.target.closest('[data-uv]');if(b){setView(b.dataset.uv,false);savePref({ui_view:b.dataset.uv})}};
+$('#hiddenBox').onclick=async e=>{
+  const b=e.target.closest('[data-unhide]');if(!b)return;
+  b.disabled=true;
+  try{await post('/api/account-settings',{email:b.dataset.unhide,hidden:false});await loadList();renderSettings();toast('Đã hiện lại tài khoản')}
+  catch(err){$('#sErr').textContent=err.message;b.disabled=false}
+};
+// ---------- menu "Tự động" (thay <select> mặc định của Windows)
+const AUTO=[0,1,2,5,10,15,30,60];let autoVal=5;
+$('#autoItems').innerHTML=AUTO.map(v=>(v===1?'<div class="sep"></div>':'')+`<button role="option" data-v="${v}">${v?v+' phút':'Tắt <span class="sub">· chỉ khi bấm Làm mới</span>'}<svg class="ck"><use href="#i-check"/></svg></button>`).join('');
+function setAuto(v){
+  autoVal=v;$('#autoLbl').textContent=v?v+' phút':'Tắt';$('#autoBtn').classList.toggle('off',!v);
+  document.querySelectorAll('#autoItems [data-v]').forEach(b=>b.setAttribute('aria-selected',+b.dataset.v===v));
+}
+function autoMenu(open){
+  $('#autoMenu').hidden=!open;$('#autoBtn').setAttribute('aria-expanded',open);
+  if(open)(document.querySelector('#autoItems [aria-selected=true]')||document.querySelector('#autoItems button')).focus();
+}
+$('#autoBtn').onclick=e=>{e.stopPropagation();autoMenu($('#autoMenu').hidden)};
+document.addEventListener('click',e=>{if(!e.target.closest('#autoDD'))autoMenu(false);if(!e.target.closest('#sizeDD'))sizeMenu(false)});
+$('#autoMenu').onkeydown=e=>{
+  const items=[...document.querySelectorAll('#autoItems button')],i=items.indexOf(document.activeElement);
+  if(e.key==='Escape'){autoMenu(false);$('#autoBtn').focus()}
+  else if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();items[(i+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].focus()}
+};
+$('#autoItems').onclick=async e=>{
+  const b=e.target.closest('[data-v]');if(!b)return;const v=+b.dataset.v,old=autoVal;
+  setAuto(v);autoMenu(false);if(!e.detail)$('#autoBtn').focus();  // chỉ trả focus khi chọn bằng bàn phím
+  if(v===old)return;
+  try{const r=await post('/api/settings',{refresh_minutes:v});
+    toast(r.refresh_minutes?`Tự động làm mới quota mỗi ${r.refresh_minutes} phút`:'Đã tắt tự động làm mới');loadList();
+  }catch(err){setAuto(old);toast('Không lưu được: '+err.message)}
+};
+let fastTimer=null;
+function updateBoot(st,accounts){
+  const done=(accounts&&accounts.length>0)||(st&&st.last_scan>0);
+  if(!done){
+    $('#bTxt').textContent=!st||st.scanning||!st.last_scan
+      ?(st&&st.total?`Đang quét log tài khoản (${st.done}/${st.total})…`:'Đang quét log tài khoản…')
+      :'Đang khởi tạo dữ liệu…';
+    return false;
+  }
+  if(!S.ready){
+    S.ready=true;
+    const b=$('#boot');
+    if(b&&!b.hidden){b.classList.add('out');setTimeout(()=>{b.hidden=true;b.classList.remove('out')},350)}
+  }
+  return true;
+}
+async function loadList(){
+  clearTimeout(fastTimer);
+  try{const r=await api('/api/accounts?tz='+tz);S.accounts=r.accounts;S.st=r.status;
+    if(!viewSaving&&r.status.prefs&&r.status.prefs.ui_view&&r.status.prefs.ui_view!==S.view){
+      S.view=r.status.prefs.ui_view;localStorage.ui_view=S.view;syncViewUI();
+    }
+    if($('#autoMenu').hidden)setAuto(r.status.refresh_minutes);
+    updateBoot(r.status,r.accounts);
+    if(S.ready){if(S.cur===null){renderList();syncViewUI()}else{renderList();renderHead()}setSummary()}
+    if(!S.ready||r.status.scanning||r.status.quota_fetching||!r.status.quota_last){
+      fastTimer=setTimeout(loadList,700);
+    }
+  }catch(e){}  // mất kết nối đã có lớp phủ riêng
+}
+setInterval(()=>document.querySelectorAll('[data-until]').forEach(el=>el.textContent=dur(el.dataset.until-Date.now()/1000)),1000);
+api('/api/ping').catch(()=>{});setInterval(()=>{if(!NET.off)api('/api/ping').catch(()=>{})},10000);
+loadList();setInterval(()=>{if(NET.off)return;loadList();if(S.cur!==null)loadDetail(false).catch(()=>{})},15000);
+addEventListener('resize',()=>{closeCtx();slide($('#viewSeg'),'button','.pill');slide($('#ranges'),'button','.pill');slide($('#tabs'),'button','.ul')});
+
+// ---------- menu chuột phải tuỳ chỉnh
+function closeCtx(){$('#ctx').hidden=true}
+function openCtx(x,y,items){
+  const m=$('#ctx');
+  m.innerHTML=items.map((it,i)=>it.head?`<div class="mh">${esc(it.head)}</div>`:it.sep?'<div class="sep"></div>'
+    :`<button type="button" role="menuitem" data-ci="${i}" class="${it.danger?'danger':''}">${it.icon?`<svg><use href="#${it.icon}"/></svg>`:''}<span>${esc(it.label)}</span></button>`).join('');
+  m.querySelectorAll('[data-ci]').forEach(b=>b.onclick=()=>{closeCtx();items[+b.dataset.ci].fn()});
+  m.hidden=false;
+  const r=m.getBoundingClientRect();
+  m.style.left=Math.max(8,Math.min(x,innerWidth-r.width-8))+'px';
+  m.style.top=Math.max(8,Math.min(y,innerHeight-r.height-8))+'px';
+}
+document.addEventListener('contextmenu',e=>{
+  if(e.target.closest('input,textarea,[contenteditable]'))return;
+  e.preventDefault();autoMenu(false);sizeMenu(false);
+  const items=[],sel=window.getSelection().toString().trim();
+  if(sel)items.push({label:'Sao chép',fn:()=>navigator.clipboard.writeText(sel).then(()=>toast('Đã sao chép'))},{sep:true});
+  const card=e.target.closest('.acc'),a=card?S.accounts.find(x=>x.email===card.dataset.email):null;
+  if(a){
+    items.push({head:nameOf(a)},{label:'Xem chi tiết',fn:()=>openDetail(a.email)});
+    if(a.email){
+      items.push({label:'Sao chép email',fn:()=>navigator.clipboard.writeText(a.email).then(()=>toast('Đã sao chép email'))});
+      items.push({label:'Cài đặt tài khoản',icon:'i-gear',fn:()=>openDlg(a)});
+      if((!a.logged_in&&!a.shared)||(a.quota&&a.quota.error))items.push({label:'Đăng nhập tài khoản',icon:'i-plus',fn:()=>openLogin(a.email)});
+      items.push({label:'Ẩn tài khoản',danger:true,fn:async()=>{
+        await post('/api/account-settings',{email:a.email,hidden:true});
+        toast(`Đã ẩn ${nameOf(a)}`,async()=>{await post('/api/account-settings',{email:a.email,hidden:false});loadList()});loadList();
+      }});
+    }
+    items.push({sep:true},{label:'Làm mới ngay',icon:'i-refresh',fn:()=>$('#refresh').click()});
+  }else{
+    items.push({head:'Agy Quota'});
+    if(S.cur!==null){
+      items.push({label:'Quay lại danh sách',icon:'i-back',fn:()=>$('#back').click()});
+      items.push({label:'Xuất CSV',icon:'i-down',fn:()=>$('#csv').click()});
+      if(acc().email)items.push({label:'Cài đặt tài khoản',icon:'i-gear',fn:()=>openDlg(acc())});
+      items.push({sep:true});
+    }else{
+      items.push({label:`Chuyển giao diện ${S.view==='focus'?'Gọn':'Tập trung'}`,fn:()=>setView(S.view==='focus'?'classic':'focus',true)});
+      items.push({label:'Thêm tài khoản',icon:'i-plus',fn:()=>openLogin()},{sep:true});
+    }
+    items.push({label:'Làm mới ngay',icon:'i-refresh',fn:()=>$('#refresh').click()});
+    items.push({label:`Chuyển chế độ ${document.documentElement.dataset.theme==='dark'?'Sáng':'Tối'}`,icon:'i-moon',fn:()=>$('#theme').click()});
+    items.push({label:'Cài đặt ứng dụng',icon:'i-gear',fn:()=>$('#settingsBtn').click()});
+    items.push({label:'Mở thư mục dữ liệu',fn:()=>post('/api/open-data').catch(err=>toast(err.message))});
+  }
+  openCtx(e.clientX,e.clientY,items);
+});
+document.addEventListener('click',e=>{if(!e.target.closest('#ctx'))closeCtx()});
+document.addEventListener('keydown',e=>{
+  const m=$('#ctx');if(m.hidden)return;
+  if(e.key==='Escape')return closeCtx();
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+    e.preventDefault();const bs=[...m.querySelectorAll('button')],i=bs.indexOf(document.activeElement);
+    if(bs.length)bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus();
+  }
+});
+addEventListener('scroll',closeCtx,true);
+addEventListener('blur',closeCtx);
+</script>
+</body>
+</html>

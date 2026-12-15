@@ -1,0 +1,98 @@
+"""Dong goi ban release sach (khong kem thu muc data/ ca nhan)."""
+import io
+import os
+import subprocess
+import sys
+import urllib.request
+import zipfile
+
+BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(BASE, "app"))
+
+from agyquota import APP_VERSION, ensure_icon
+
+WV2_VERSION = "1.0.2903.40"
+WV2_DIR = os.path.join(BASE, "app", "webview2")
+WV2_FILES = {
+    "lib/net462/Microsoft.Web.WebView2.Core.dll": "Microsoft.Web.WebView2.Core.dll",
+    "lib/net462/Microsoft.Web.WebView2.WinForms.dll": "Microsoft.Web.WebView2.WinForms.dll",
+    "runtimes/win-x64/native/WebView2Loader.dll": "WebView2Loader.dll",
+}
+
+RELEASE_FILES = (
+    "AgyQuota.exe",
+    "README.md",
+    "LICENSE",
+    os.path.join("app", "agyquota.py"),
+    os.path.join("app", "web", "index.html"),
+    os.path.join("app", "webview2", "Microsoft.Web.WebView2.Core.dll"),
+    os.path.join("app", "webview2", "Microsoft.Web.WebView2.WinForms.dll"),
+    os.path.join("app", "webview2", "WebView2Loader.dll"),
+)
+
+
+def ensure_webview2():
+    if all(os.path.exists(os.path.join(WV2_DIR, name)) for name in WV2_FILES.values()):
+        return WV2_DIR
+    os.makedirs(WV2_DIR, exist_ok=True)
+    url = f"https://www.nuget.org/api/v2/package/Microsoft.Web.WebView2/{WV2_VERSION}"
+    with urllib.request.urlopen(url, timeout=60) as r:
+        data = r.read()
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        for src, dst_name in WV2_FILES.items():
+            with open(os.path.join(WV2_DIR, dst_name), "wb") as f:
+                f.write(zf.read(src))
+    return WV2_DIR
+
+
+def _find_csc():
+    win = os.environ.get("WINDIR", r"C:\Windows")
+    for fw in ("Framework64", "Framework"):
+        p = os.path.join(win, "Microsoft.NET", fw, "v4.0.30319", "csc.exe")
+        if os.path.exists(p):
+            return p
+    raise FileNotFoundError("Khong tim thay csc.exe (.NET Framework 4.x)")
+
+
+def build_exe(out_path=None):
+    out_path = out_path or os.path.join(BASE, "AgyQuota.exe")
+    cs = os.path.join(BASE, "scripts", "launcher.cs")
+    ico = ensure_icon()
+    wv2 = ensure_webview2()
+    csc = _find_csc()
+    cmd = [
+        csc, "/nologo", "/target:winexe", "/platform:x64", "/optimize+", f"/win32icon:{ico}",
+        "/reference:System.Drawing.dll",
+        "/reference:System.Windows.Forms.dll",
+        f"/reference:{os.path.join(wv2, 'Microsoft.Web.WebView2.Core.dll')}",
+        f"/reference:{os.path.join(wv2, 'Microsoft.Web.WebView2.WinForms.dll')}",
+        f"/out:{out_path}", cs,
+    ]
+    r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    if r.returncode != 0:
+        raise RuntimeError((r.stdout + r.stderr).strip() or "Bien dich AgyQuota.exe that bai")
+    return out_path
+
+
+def build_zip(out_dir=None):
+    exe_path = os.path.join(BASE, "AgyQuota.exe")
+    cs_path = os.path.join(BASE, "scripts", "launcher.cs")
+    if not os.path.exists(exe_path) or os.path.getmtime(exe_path) < os.path.getmtime(cs_path):
+        build_exe(exe_path)
+    out_dir = out_dir or os.path.join(BASE, "dist")
+    os.makedirs(out_dir, exist_ok=True)
+    zip_path = os.path.join(out_dir, f"AgyQuota-v{APP_VERSION}-win.zip")
+    with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for rel in RELEASE_FILES:
+            src = os.path.join(BASE, rel)
+            if not os.path.exists(src):
+                raise FileNotFoundError(f"Thieu file release: {rel}")
+            zf.write(src, arcname=rel.replace("\\", "/"))
+    return zip_path
+
+
+if __name__ == "__main__":
+    e = build_exe()
+    p = build_zip()
+    print(f"Built {e} ({os.path.getsize(e)} bytes)")
+    print(f"Created {p} ({os.path.getsize(p)} bytes)")
