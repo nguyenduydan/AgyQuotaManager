@@ -2,6 +2,15 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.1.1] - 2026-12-15
+
+### Thay đổi
+- fix(launcher): tự động gỡ Mark of the Web khi tải WebView2 DLL
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.1.1-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.1.0] - 2026-12-15
 
 ### Thay đổi
