@@ -2,6 +2,13 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.0.2](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.1...v1.0.2) (2026-12-15)
+
+
+### CI/CD
+
+* adopt release-please and add Conventional Commits rules ([2caf257](https://github.com/nguyenduydan/AgyQuotaManager/commit/2caf257066b48114a8a0e4c3877afb0409017eff))
+
 ## [1.0.1] - 2026-12-15
 
 ### Thay đổi
