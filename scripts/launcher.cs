@@ -237,6 +237,35 @@ static class WebViewHost
         wv.DefaultBackgroundColor = Color.FromArgb(255, 20, 21, 24);
         form.Controls.Add(wv);
 
+        FormWindowState lastState = form.WindowState;
+        Action refreshWebView = delegate
+        {
+            if (form.IsDisposed || wv.IsDisposed || form.WindowState == FormWindowState.Minimized) return;
+            try
+            {
+                wv.Bounds = form.ClientRectangle;
+                wv.Visible = false;
+                wv.Visible = true;
+                wv.PerformLayout();
+                wv.Invalidate(true);
+                wv.Update();
+                if (wv.CoreWebView2 != null)
+                {
+                    wv.CoreWebView2.ExecuteScriptAsync("window.dispatchEvent(new Event('resize'))");
+                }
+            }
+            catch { }
+        };
+
+        form.SizeChanged += delegate
+        {
+            if (lastState == FormWindowState.Minimized && form.WindowState != FormWindowState.Minimized)
+            {
+                try { form.BeginInvoke((MethodInvoker)delegate { refreshWebView(); }); } catch { }
+            }
+            lastState = form.WindowState;
+        };
+
         form.Shown += async delegate
         {
             try
@@ -246,6 +275,19 @@ static class WebViewHost
                 await wv.EnsureCoreWebView2Async(env);
                 wv.CoreWebView2.Settings.IsStatusBarEnabled = false;
                 wv.CoreWebView2.Settings.IsZoomControlEnabled = true;
+                wv.CoreWebView2.ProcessFailed += delegate(object s, CoreWebView2ProcessFailedEventArgs e)
+                {
+                    if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited ||
+                        e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
+                    {
+                        Launcher.LogError(baseDir, "WebView2 ProcessFailed: " + e.ProcessFailedKind);
+                        try
+                        {
+                            if (!form.IsDisposed && wv.CoreWebView2 != null) wv.Reload();
+                        }
+                        catch { }
+                    }
+                };
                 wv.CoreWebView2.NewWindowRequested += delegate(object s, CoreWebView2NewWindowRequestedEventArgs e)
                 {
                     e.Handled = true;

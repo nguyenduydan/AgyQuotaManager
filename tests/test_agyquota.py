@@ -394,9 +394,88 @@ class TokenModeAndUnassigned(unittest.TestCase):
 
     def test_get_agy_install_reflects_find_agy(self):
         A.find_agy = lambda: None
-        self.assertFalse(A.get_agy_install()["agy_ok"])
+        st = A.get_agy_install()
+        self.assertFalse(st["agy_ok"])
+        self.assertIn("step", st)
+        self.assertIn("detail", st)
         A.find_agy = lambda: "C:/agy/agy.exe"
         self.assertTrue(A.get_agy_install()["agy_ok"])
+
+    def test_estimate_5h_model_group_and_median_cap(self):
+        now = int(time.time())
+        c = A.db()
+        try:
+            c.executescript(A.SCHEMA)
+            # 3 past exhausts for Gemini with 5h totals 500, 1000, 9000 -> median = 1000
+            for i, tot in enumerate((500, 1000, 9000)):
+                ex_ts = now - (10 + i * 10) * 3600
+                c.execute("INSERT INTO exhaust(ts,email,reset,file) VALUES(?,?,?,?)",
+                          (ex_ts, "med@x.com", ex_ts + 3600, f"f{i}.log"))
+                c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (f"cg{i}", 0, ex_ts - 600, "antigravity", "gemini-4-neon", tot, 0, 0, 0, "med@x.com"))
+                # non-Gemini noise in the same window should be ignored
+                c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                          (f"cc{i}", 0, ex_ts - 500, "antigravity", "claude-sonnet", 4000, 0, 0, 0, "med@x.com"))
+            # current 5h: 300 Gemini + 5000 Claude -> Gemini group uses 300/1000 => 70%
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("now_g", 0, now - 300, "antigravity", "gemini-4-neon", 300, 0, 0, 0, "med@x.com"))
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("now_c", 0, now - 200, "antigravity", "claude-sonnet", 5000, 0, 0, 0, "med@x.com"))
+            # non-Gemini-only account falls back to group "all"
+            c.execute("INSERT INTO gen(conv,idx,ts,source,model,inp,out,cw,cr,acct) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      ("only_c", 0, now - 200, "antigravity", "claude-sonnet", 250, 0, 0, 0, "claudeonly@x.com"))
+            c.commit()
+
+            est_gem = A.estimate_5h(c, "med@x.com", now, None)
+            self.assertEqual(est_gem["group"], "gemini")
+            self.assertEqual(est_gem["cap"], 1000)
+            self.assertEqual(est_gem["tokens"], 300)
+            self.assertEqual(est_gem["remain"], 70)
+
+            est_all = A.estimate_5h(c, "claudeonly@x.com", now, None)
+            self.assertEqual(est_all["group"], "all")
+            self.assertEqual(est_all["tokens"], 250)
+            self.assertIsNone(est_all["remain"])
+        finally:
+            c.close()
+
+
+    def test_close_windows_closes_hwnd_and_terminates_view_proc(self):
+        class DummyProc:
+            def __init__(self):
+                self.terminated = False
+
+            def poll(self):
+                return None
+
+            def wait(self, timeout=None):
+                raise A.subprocess.TimeoutExpired("dummy", timeout)
+
+            def terminate(self):
+                self.terminated = True
+
+        orig_proc = A.state.get("view_proc")
+        orig_find = A._find_windows
+        proc = DummyProc()
+        try:
+            A.state["view_proc"] = proc
+            A._find_windows = lambda: []
+            A.close_windows()
+            self.assertTrue(proc.terminated)
+            self.assertIsNone(A.state["view_proc"])
+        finally:
+            A.state["view_proc"] = orig_proc
+            A._find_windows = orig_find
+
+
+    def test_hidden_startupinfo(self):
+        si = A._hidden_startupinfo()
+        if os.name == "nt":
+            self.assertIsNotNone(si)
+            self.assertTrue(si.dwFlags & getattr(A.subprocess, "STARTF_USESHOWWINDOW", 1))
+            self.assertEqual(si.wShowWindow, 0)
+        else:
+            self.assertIsNone(si)
 
 
 if __name__ == "__main__":

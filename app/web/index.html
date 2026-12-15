@@ -89,6 +89,7 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 /* thanh chuyển giao diện & chế độ Tập trung */
 .viewbar{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;flex-wrap:wrap}
 .viewbar .vlbl{font-size:12.5px;color:var(--muted)}
+.vctrl{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .grid.focus-grid{grid-template-columns:repeat(auto-fill,minmax(520px,1fr));gap:18px}
 .acc.focus{padding:22px;flex-direction:column;gap:16px;border-radius:20px}
 .fbody{display:flex;flex-direction:column;gap:16px;min-width:0}
@@ -213,9 +214,12 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 .linkbox{display:flex;gap:8px;margin-top:12px}
 .linkbox input{flex:1;font-size:12px;color:var(--muted)}
 .lstate{display:flex;align-items:center;gap:10px;margin-top:14px;font-size:13px;color:var(--muted)}
-.okmark{width:44px;height:44px;margin:14px auto 4px;display:block}
+.okmark{width:44px;height:44px;margin:0 auto 4px;display:block}
 .okmark circle{fill:none;stroke:var(--ok);stroke-width:3;stroke-dasharray:140;stroke-dashoffset:140;animation:draw .6s var(--ease) forwards}
 .okmark path{fill:none;stroke:var(--ok);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:40;stroke-dashoffset:40;animation:draw .4s .45s var(--ease) forwards}
+.lokcard{margin-top:14px;padding:18px 16px;border-radius:14px;background:var(--card2);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px}
+.lokmail{font-size:15px;font-weight:650;word-break:break-all}
+.loksub{font-size:12.5px;color:var(--muted);line-height:1.45}
 @keyframes draw{to{stroke-dashoffset:0}}
 #login .seg{margin-top:14px;width:100%}#login .seg button{flex:1}
 .chart{padding:14px 18px 8px}.chart .l{font-size:12px;color:var(--muted);margin-bottom:6px}
@@ -344,7 +348,20 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
   <main id="list">
     <div class="warnbar" id="agyWarn" hidden><div><b>Chế độ bể ước lượng (5h):</b> Chưa cài CLI <code>agy</code> nên app đang ước lượng bể quota từ log &amp; SQLite local. Cài <code>agy</code> (1 click) để lấy % quota thật từ Google cho nhiều tài khoản.</div><div class="wact"><button class="btn sm primary" id="warnInstall">Cài agy CLI</button><button class="btn sm" id="warnHide">Ẩn</button></div></div>
     <div class="viewbar">
-      <span class="vlbl">Chế độ hiển thị</span>
+      <div class="vctrl">
+        <div class="seg" id="filterSeg" role="tablist" aria-label="Lọc tài khoản">
+          <span class="pill"></span>
+          <button type="button" role="tab" data-filter="all">Tất cả</button>
+          <button type="button" role="tab" data-filter="ok">Còn quota</button>
+          <button type="button" role="tab" data-filter="low">Sắp hết / Hết</button>
+        </div>
+        <div class="seg" id="sortSeg" role="tablist" aria-label="Sắp xếp tài khoản">
+          <span class="pill"></span>
+          <button type="button" role="tab" data-sort="default">Mặc định</button>
+          <button type="button" role="tab" data-sort="quota">Quota cao</button>
+          <button type="button" role="tab" data-sort="recent">Gần nhất</button>
+        </div>
+      </div>
       <div class="seg" id="viewSeg" role="tablist" aria-label="Chế độ hiển thị">
         <span class="pill"></span>
         <button type="button" role="tab" data-view="classic">Gọn</button>
@@ -498,7 +515,7 @@ function goOnline(){
 $('#oRetry').onclick=()=>retry();
 const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
 const nameOf=a=>a.alias||(a.email?a.email.split('@')[0]:'Chưa xác định');
-const S={accounts:[],cur:null,range:'today',tab:'logs',page:0,size:10,detail:null,logs:null,loaded:false,ready:false,view:localStorage.ui_view==='focus'?'focus':'classic'};
+const S={accounts:[],cur:null,range:'today',tab:'logs',page:0,size:10,detail:null,logs:null,loaded:false,ready:false,view:localStorage.ui_view==='focus'?'focus':'classic',sort:['default','quota','recent'].includes(localStorage.ui_sort)?localStorage.ui_sort:'default',filter:'all'};
 const agyOk=()=>!(S.st&&S.st.agy_ok===false);
 let renderedView=null,renderedAgyOk=null,viewSaving=false;
 const vt=fn=>document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches?document.startViewTransition(fn):fn();
@@ -590,7 +607,15 @@ function syncViewUI(){
     const on=b.dataset.view===S.view;
     b.classList.toggle('on',on);b.setAttribute('aria-selected',on);
   });
-  requestAnimationFrame(()=>slide($('#viewSeg'),'button','.pill'));
+  document.querySelectorAll('#filterSeg button[data-filter]').forEach(b=>{
+    const on=b.dataset.filter===S.filter;
+    b.classList.toggle('on',on);b.setAttribute('aria-selected',on);
+  });
+  document.querySelectorAll('#sortSeg button[data-sort]').forEach(b=>{
+    const on=b.dataset.sort===S.sort;
+    b.classList.toggle('on',on);b.setAttribute('aria-selected',on);
+  });
+  requestAnimationFrame(()=>{slide($('#viewSeg'),'button','.pill');slide($('#filterSeg'),'button','.pill');slide($('#sortSeg'),'button','.pill')});
 }
 async function setView(v,save){
   v=v==='focus'?'focus':'classic';
@@ -656,8 +681,20 @@ function bodyHTML(a){
     <div class="kv"><span>Hôm nay</span><b>${num(k+'tr',t.requests)} lượt · ${num(k+'tt',t.input+t.output+t.cache_read+t.cache_write,'fmt')} token</b></div>
     <div class="kv"><span>Hoạt động</span><b>${ago(a.last_active)}</b></div>${spark(a.spark)}`;
 }
+function sortRemain(a){
+  const q=qstate(a);
+  if(q.remain==null)return -1;
+  return q.remain+(q.est?0:0.01);
+}
 function renderList(){
-  const box=$('#cards'),L=S.accounts,seen=new Set(),focus=S.view==='focus',ok=agyOk();
+  const box=$('#cards'),all=S.accounts,seen=new Set(),focus=S.view==='focus',ok=agyOk();
+  let L=all.filter(a=>{
+    if(S.filter==='all')return true;
+    const q=qstate(a),low=!!a.exhausted_until||(q.remain!=null&&q.remain<=15);
+    return S.filter==='low'?low:!low;
+  });
+  if(S.sort==='quota')L=[...L].sort((a,b)=>(sortRemain(b)-sortRemain(a))||((b.last_active||0)-(a.last_active||0)));
+  else if(S.sort==='recent')L=[...L].sort((a,b)=>(b.last_active||0)-(a.last_active||0));
   box.classList.toggle('focus-grid',focus);
   if(renderedView!==S.view||renderedAgyOk!==ok){cards.clear();box.innerHTML='';renderedView=S.view;renderedAgyOk=ok}
   box.querySelectorAll('.skel,.emptybox').forEach(e=>e.remove());
@@ -676,13 +713,19 @@ function renderList(){
     seen.add(a.email);
   });
   for(const [e,c] of cards)if(!seen.has(e)){cards.delete(e);c.el.classList.add('leave');setTimeout(()=>c.el.remove(),300)}
-  if(!L.length)box.insertAdjacentHTML('beforeend',ok
-    ?`<div class="emptybox">Chưa có tài khoản nào.<br>Đăng nhập tài khoản Google bạn dùng cho Antigravity.<br><button class="btn primary" onclick="openLogin()"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button></div>`
-    :`<div class="emptybox">Chưa có dữ liệu log từ Antigravity 2.0.<br>Hãy dùng Antigravity để tạo log, hoặc cài <code>agy</code> CLI để thêm tài khoản và xem % quota.<br><div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><button class="btn" onclick="$('#refresh').click()">Quét lại log</button><button class="btn primary" onclick="openLogin()">Cài agy CLI</button></div></div>`);
-  const real=L.filter(a=>a.email),ex=real.filter(a=>qstate(a).remain===0).length,tr=L.reduce((s,a)=>s+a.today.requests,0);
+  if(!L.length){
+    if(all.length)box.insertAdjacentHTML('beforeend',`<div class="emptybox">Không có tài khoản nào khớp bộ lọc.<br><button class="btn" id="resetFilter" style="margin-top:12px">Xem tất cả</button></div>`);
+    else box.insertAdjacentHTML('beforeend',ok
+      ?`<div class="emptybox">Chưa có tài khoản nào.<br>Đăng nhập tài khoản Google bạn dùng cho Antigravity.<br><button class="btn primary" onclick="openLogin()"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button></div>`
+      :`<div class="emptybox">Chưa có dữ liệu log từ Antigravity 2.0.<br>Hãy dùng Antigravity để tạo log, hoặc cài <code>agy</code> CLI để thêm tài khoản và xem % quota.<br><div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><button class="btn" onclick="$('#refresh').click()">Quét lại log</button><button class="btn primary" onclick="openLogin()">Cài agy CLI</button></div></div>`);
+    const rf=$('#resetFilter');if(rf)rf.onclick=()=>{S.filter='all';syncViewUI();renderList()};
+  }
+  const real=all.filter(a=>a.email),ex=real.filter(a=>qstate(a).remain===0).length,tr=all.reduce((s,a)=>s+a.today.requests,0);
   S.sumHTML=`<b>${real.length}</b> tài khoản${ex?` · <b style="color:var(--bad)">${ex}</b> hết quota`:''} · <b>${full(tr)}</b> lượt hôm nay`;
 }
 $('#viewSeg').onclick=e=>{const b=e.target.closest('[data-view]');if(b&&b.dataset.view!==S.view)setView(b.dataset.view,true)};
+$('#filterSeg').onclick=e=>{const b=e.target.closest('[data-filter]');if(b&&b.dataset.filter!==S.filter){S.filter=b.dataset.filter;syncViewUI();renderList()}};
+$('#sortSeg').onclick=e=>{const b=e.target.closest('[data-sort]');if(b&&b.dataset.sort!==S.sort){S.sort=b.dataset.sort;localStorage.ui_sort=S.sort;syncViewUI();renderList()}};
 syncViewUI();
 $('#cards').addEventListener('click',e=>{
   const card=e.target.closest('.acc');if(!card)return;
@@ -735,11 +778,12 @@ function renderDetail(anim){
   renderChart(anim);renderTable(anim);
 }
 function renderQuota(){ // khối quota thật ở đầu màn chi tiết
-  const a=acc(),gs=a.quota&&a.quota.groups,ok=agyOk(),key=JSON.stringify([a.email,gs,a.quota&&a.quota.error,a.logged_in,a.shared,ok]);
+  const a=acc(),gs=a.quota&&a.quota.groups,ok=agyOk(),key=JSON.stringify([a.email,gs,a.quota&&a.quota.error,a.est,a.logged_in,a.shared,ok]);
   if(key===S.qkey)return;S.qkey=key;
   if(!a.email)return $('#qbox').innerHTML='';
-  if(!ok)return $('#qbox').innerHTML='<div class="qmsg">Đang hiển thị bể ước lượng 5h từ log local (chưa cài <code>agy</code> CLI). Cài <code>agy</code> 1 click để xem % quota thật.<span style="flex:1"></span><button class="btn sm primary" onclick="openLogin()">Cài agy CLI</button></div>';
-  if(!gs)return $('#qbox').innerHTML=`<div class="qmsg">${a.quota&&a.quota.error?esc(a.quota.error)+'.':a.logged_in||a.shared?'<span class="spinner"></span>Đang lấy quota từ server…':'Chưa đăng nhập tài khoản này nên chưa có quota thật.'}<span style="flex:1"></span>${a.logged_in||a.shared?'':'<button class="btn sm" onclick="openLogin(acc().email)">Đăng nhập</button>'}</div>`;
+  const estInfo=a.est?` · 5h qua: <b>${full(a.est.requests)}</b> lượt (${fmt(a.est.tokens)} token${a.est.calibrated?`, ngưỡng ~${fmt(a.est.cap)} token`:''})${a.est.reset?' · hồi sau '+until(a.est.reset):''}`:'';
+  if(!ok)return $('#qbox').innerHTML=`<div class="qmsg">Đang hiển thị bể ước lượng 5h từ log local (chưa cài <code>agy</code> CLI)${estInfo}.<span style="flex:1"></span><button class="btn sm primary" onclick="openLogin()">Cài agy CLI</button></div>`;
+  if(!gs)return $('#qbox').innerHTML=`<div class="qmsg">${a.quota&&a.quota.error?esc(a.quota.error)+'.':a.logged_in||a.shared?'<span class="spinner"></span>Đang lấy quota từ server…':`Chưa đăng nhập tài khoản này nên đang hiển thị ước lượng 5h${estInfo}.`}<span style="flex:1"></span>${a.logged_in||a.shared?'':'<button class="btn sm" onclick="openLogin(acc().email)">Đăng nhập</button>'}</div>`;
   $('#qbox').innerHTML=`<div id="qpanel">${gs.map(g=>`<div><div class="gn">${esc(gname(g.name))}<span>cập nhật ${ago(a.quota.fetched)}</span></div>${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
     return `<div class="qb"><span>${WIN[b.window]||esc(b.window)}</span><div class="bar"><div style="--p:${r??0}%;background:${pctColor(r)}"></div></div><b>${r==null?'—':Math.round(r)+'%'}</b></div><div class="rs">${b.reset?'Làm mới sau '+until(b.reset)+' · '+dt(b.reset):'Chưa dùng'}</div>`}).join('')}</div>`).join('')}</div>`;
 }
@@ -844,9 +888,9 @@ $('#form').onsubmit=async e=>{
 
 // ---------- đăng nhập: trình duyệt (OAuth) hoặc dán mã (agy login --no-browser), hoặc cài agy CLI
 const AGY_CMD='irm https://antigravity.google/cli/install.ps1 | iex';
-const L={mode:'browser',id:null,url:null,hint:'',step:'idle',timer:null,installing:false,installTimer:null};
+const L={mode:'browser',id:null,url:null,hint:'',step:'idle',timer:null,installing:false,installTimer:null,installStep:'',installDetail:''};
 function openLogin(hint){
-  Object.assign(L,{id:null,url:null,hint:hint||'',step:'idle',installing:false});$('#lerr').textContent='';
+  Object.assign(L,{id:null,url:null,hint:hint||'',step:'idle',installing:false,installStep:'',installDetail:''});$('#lerr').textContent='';
   $('#login').showModal();renderLogin();
 }
 function renderLogin(){
@@ -855,7 +899,8 @@ function renderLogin(){
     $('#login .sub').textContent='Cần agy CLI để đăng nhập nhiều tài khoản và xem % quota trực tiếp từ Google. Nếu không muốn cài, bạn vẫn xem được thống kê token từ log Antigravity 2.0.';
     $('#lmode').hidden=true;$('#lclose').textContent='Để sau';
     if(L.installing){
-      $('#lbody').innerHTML='<div class="lstate"><span class="spinner"></span>Đang tải và cài Antigravity CLI… (có thể mất 15–30 giây)</div>';
+      const st=L.installStep==='verifying'?'Đang kiểm tra agy.exe…':'Đang tải và cài Antigravity CLI… (có thể mất 15–30 giây)';
+      $('#lbody').innerHTML=`<div class="lstate"><span class="spinner"></span><div><div>${st}</div>${L.installDetail?`<div class="hint" style="margin-top:4px;word-break:break-word">${esc(L.installDetail)}</div>`:''}</div></div>`;
       $('#lgo').textContent='Đang cài…';$('#lgo').disabled=true;
     }else{
       $('#lbody').innerHTML=`<div class="hint" style="margin-top:12px">Cài tự động ngay tại đây, hoặc chạy lệnh PowerShell sau rồi bấm <b>Kiểm tra lại</b>:</div>
@@ -867,28 +912,31 @@ function renderLogin(){
     }
     return;
   }
+  if(L.step==='done'){
+    $('#login h3').textContent='Đăng nhập thành công';
+    $('#login .sub').textContent='Phiên đăng nhập đã được lưu cô lập, không ảnh hưởng IDE hay Desktop.';
+    $('#lmode').hidden=true;$('#lclose').textContent='Thêm tài khoản khác';
+    $('#lbody').innerHTML=`<div class="lokcard"><svg class="okmark" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22"/><path d="M15 27l7 7 15-16"/></svg><div class="lokmail">${esc(L.email)}</div><span class="chip ok">Đã kết nối</span><div class="loksub">App đang tự động tải % quota thật cho tài khoản này.</div></div>`;
+    $('#lgo').textContent='Xong';$('#lgo').disabled=false;
+    return;
+  }
   $('#login h3').textContent='Thêm tài khoản';
   $('#login .sub').textContent='Đăng nhập Google qua CLI chính thức của Antigravity để xem quota thật. Mỗi tài khoản có phiên riêng, không ảnh hưởng tài khoản đang dùng trong IDE.';
   $('#lmode').hidden=false;$('#lclose').textContent='Đóng';
   document.querySelectorAll('#lmode button').forEach(b=>{b.classList.toggle('on',b.dataset.mode===L.mode);b.disabled=L.step!=='idle'});
   requestAnimationFrame(()=>slide($('#lmode'),'button','.pill'));
-  const hint=`<label style="display:block;font-size:12px;color:var(--muted);margin:14px 0 5px">Email <span style="opacity:.7">(không bắt buộc)</span></label>
-    <input id="lemail" type="email" style="width:100%" placeholder="ten@gmail.com" value="${esc(L.hint)}" autocomplete="off">
-    <div class="hint">Bạn chọn tài khoản trên trang Google — app tự nhận email sau khi đăng nhập. Nhập email ở đây để ${L.mode==='code'?'Google chọn sẵn đúng tài khoản':'app nhắc nếu bạn đăng nhập nhầm tài khoản'}.</div>`;
   const wait=t=>`<div class="lstate"><span class="spinner"></span>${t}</div>`;
   const link=L.url?`<div class="linkbox"><input readonly value="${esc(L.url)}"><a class="btn" href="${esc(L.url)}" target="_blank">Mở</a><button class="btn" id="lcopy">Sao chép</button></div>`:'';
   let body='',go='',goOn=true;
-  if(L.step==='done'){body=`<svg class="okmark" viewBox="0 0 52 52"><circle cx="26" cy="26" r="22"/><path d="M15 27l7 7 15-16"/></svg><div style="text-align:center">Đã thêm <b>${esc(L.email)}</b></div>`;go='Xong'}
-  else if(L.mode==='browser'){
-    if(L.step==='idle'){body=hint+'<div class="hint">Trình duyệt sẽ mở trang đăng nhập Google. Đăng nhập xong, quay lại đây.</div>';go='Mở trình duyệt'}
+  if(L.mode==='browser'){
+    if(L.step==='idle'){body='<div class="hint" style="margin-top:14px">Trình duyệt sẽ mở trang đăng nhập Google. Chọn tài khoản muốn thêm — app tự nhận email và tải quota sau khi hoàn tất.</div>';go='Mở trình duyệt'}
     else{body=wait('Đang chờ bạn đăng nhập trong trình duyệt…')+(L.url?'<div class="hint">Không thấy trình duyệt mở? Dùng link dưới:</div>'+link:'');go='Đang chờ…';goOn=false}
   }else{
-    if(L.step==='idle'){body=hint+'<div class="hint">1. Bấm “Lấy link”, mở link và đăng nhập Google.<br>2. Google hiện mã xác thực — sao chép và dán vào đây.</div>';go='Lấy link'}
+    if(L.step==='idle'){body='<div class="hint" style="margin-top:14px">1. Bấm “Lấy link”, mở link và chọn tài khoản Google.<br>2. Google hiện mã xác thực — sao chép và dán vào đây.</div>';go='Lấy link'}
     else if(L.step==='code'){body=link+'<label style="display:block;font-size:12px;color:var(--muted);margin:14px 0 5px">Mã xác thực (hoặc cả URL callback)</label><input id="lcode" style="width:100%" placeholder="4/0Ab…" autocomplete="off">';go='Xác nhận'}
     else{body=wait('Đang xác thực…');go='Đang xác thực…';goOn=false}
   }
   $('#lbody').innerHTML=body;$('#lgo').textContent=go;$('#lgo').disabled=!goOn;
-  const le=$('#lemail');if(le)le.oninput=()=>L.hint=le.value.trim();
   const c=$('#lcopy');if(c)c.onclick=()=>{navigator.clipboard.writeText(L.url);c.textContent='Đã chép'};
   const i=$('#lcode');if(i){i.focus();i.onkeydown=e=>{if(e.key==='Enter')$('#lgo').click()}}
 }
@@ -898,7 +946,8 @@ function pollInstall(){
   L.installTimer=setTimeout(async()=>{
     try{
       const r=await api('/api/agy/install');
-      if(r.state==='running'&&!r.agy_ok)return pollInstall();
+      L.installStep=r.step||'';L.installDetail=r.detail||'';
+      if(r.state==='running'&&!r.agy_ok){renderLogin();return pollInstall()}
       L.installing=false;
       if(r.agy_ok||r.state==='done'){localStorage.removeItem('hide_agy_warn');await loadList();toast('Đã cài Antigravity CLI');renderLogin()}
       else{$('#lerr').textContent=r.error||'Cài đặt Antigravity CLI thất bại';renderLogin()}
@@ -921,7 +970,6 @@ $('#lgo').onclick=async()=>{
   if(L.step==='done')return $('#login').close();
   try{
     if(L.step==='idle'){
-      if(L.hint&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(L.hint)){$('#lerr').textContent='Email không hợp lệ (hoặc để trống)';return $('#lemail').focus()}
       $('#lgo').disabled=true;const r=await post('/api/login/start',{mode:L.mode});
       if(r.state==='error')throw new Error(r.error);
       L.id=r.id;L.url=r.url&&L.hint?r.url+'&login_hint='+encodeURIComponent(L.hint):r.url;  // Google chọn sẵn tài khoản
@@ -941,12 +989,15 @@ function poll(){
       L.id=null;
       if(s.state==='done'){L.step='done';L.email=s.email;renderLogin();loadList();
         if(L.hint&&s.email!==L.hint.toLowerCase()){$('#lerr').textContent=`Lưu ý: bạn đã đăng nhập ${s.email}, không phải ${L.hint}. Tài khoản ${s.email} vẫn được thêm.`;return}
-        toast(`Đã đăng nhập ${s.email}`);setTimeout(()=>{if(L.step==='done')$('#login').close()},1800)}
+        toast(`Đã đăng nhập ${s.email}`)}
       else{L.step='idle';renderLogin();$('#lerr').textContent=/invalid_grant|malformed/i.test(s.error||'')?'Mã xác thực sai hoặc đã hết hạn. Bấm “Lấy link” để thử lại.':s.error||'Đăng nhập thất bại'}
     }catch(e){L.id=null;L.step='idle';renderLogin();$('#lerr').textContent=e.message}
   },1200);
 }
-$('#lclose').onclick=()=>$('#login').close();
+$('#lclose').onclick=()=>{
+  if(L.step==='done'){Object.assign(L,{id:null,url:null,hint:'',email:'',step:'idle'});$('#lerr').textContent='';return renderLogin()}
+  $('#login').close();
+};
 $('#login').addEventListener('close',()=>{clearTimeout(L.timer);clearTimeout(L.installTimer);L.installing=false;if(L.id){post('/api/login/cancel',{id:L.id});L.id=null}});
 $('#warnInstall').onclick=()=>openLogin();
 $('#warnHide').onclick=()=>{localStorage.hide_agy_warn='1';$('#agyWarn').hidden=true};
@@ -1078,7 +1129,7 @@ async function loadList(){
 setInterval(()=>document.querySelectorAll('[data-until]').forEach(el=>el.textContent=dur(el.dataset.until-Date.now()/1000)),1000);
 api('/api/ping').catch(()=>{});setInterval(()=>{if(!NET.off)api('/api/ping').catch(()=>{})},10000);
 loadList();setInterval(()=>{if(NET.off)return;loadList();if(S.cur!==null)loadDetail(false).catch(()=>{})},15000);
-addEventListener('resize',()=>{closeCtx();slide($('#viewSeg'),'button','.pill');slide($('#ranges'),'button','.pill');slide($('#tabs'),'button','.ul')});
+addEventListener('resize',()=>{closeCtx();slide($('#viewSeg'),'button','.pill');slide($('#filterSeg'),'button','.pill');slide($('#sortSeg'),'button','.pill');slide($('#ranges'),'button','.pill');slide($('#tabs'),'button','.ul')});
 
 // ---------- menu chuột phải tuỳ chỉnh
 function closeCtx(){$('#ctx').hidden=true}

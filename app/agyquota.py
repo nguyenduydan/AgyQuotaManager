@@ -48,6 +48,15 @@ REFRESH_CHOICES = (0, 1, 2, 5, 10, 15, 30, 60)  # phut giua 2 lan hoi quota tu s
 REFRESH_DEFAULT = 5
 
 
+def _hidden_startupinfo():
+    if sys.platform != "win32":
+        return None
+    si = subprocess.STARTUPINFO()
+    si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
+    si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+    return si
+
+
 def find_agy():
     return shutil.which("agy") or (AGY_DEFAULT if os.path.exists(AGY_DEFAULT) else None)
 
@@ -522,7 +531,8 @@ def run_agy(args, profile=None, timeout=60):
     env = _profile_env(profile)
     log = os.path.join(profile or DATA, "agy.log")  # khong ghi vao ~/.gemini de khong lam nhieu log
     return subprocess.run([exe, "--log-file", log, *args], env=env, capture_output=True, text=True,
-                          encoding="utf-8", errors="replace", timeout=timeout, creationflags=NO_WINDOW)
+                          encoding="utf-8", errors="replace", timeout=timeout,
+                          creationflags=NO_WINDOW, startupinfo=_hidden_startupinfo())
 
 
 def signed_in_email(profile=None):
@@ -732,7 +742,8 @@ def start_login(mode):
     args = [exe, "--log-file", os.path.join(prof, "agy.log"), "login"] + (["--no-browser"] if mode == "code" else [])
     try:
         p = subprocess.Popen(args, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                             text=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+                             text=True, encoding="utf-8", errors="replace",
+                             creationflags=NO_WINDOW, startupinfo=_hidden_startupinfo())
     except OSError:
         safe_rmtree(prof)
         raise
@@ -798,44 +809,67 @@ def logout(email):
 
 
 _agy_install_lock = threading.Lock()
-agy_install_state = {"state": "idle", "error": None}
+agy_install_state = {"state": "idle", "step": "idle", "detail": None, "error": None}
 
 
 def _run_agy_install():
+    p = None
+    last_line = ""
     try:
-        r = subprocess.run(
+        p = subprocess.Popen(
             ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", AGY_INSTALL_CMD],
-            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180, creationflags=NO_WINDOW,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            encoding="utf-8", errors="replace", creationflags=NO_WINDOW, startupinfo=_hidden_startupinfo(),
         )
+        if p.stdout:
+            for raw in p.stdout:
+                line = raw.strip()
+                if line:
+                    last_line = line
+                    with _agy_install_lock:
+                        agy_install_state["detail"] = line[:160]
+        p.wait(timeout=180)
+        with _agy_install_lock:
+            agy_install_state.update(step="verifying", detail="Đang kiểm tra agy.exe…")
         ok = bool(find_agy())
         with _agy_install_lock:
             if ok:
-                agy_install_state.update(state="done", error=None)
+                agy_install_state.update(state="done", step="done", detail=None, error=None)
             else:
-                out = (r.stderr or r.stdout or "").strip().splitlines()
-                msg = (out[-1] if out else "Cài đặt Antigravity CLI thất bại")[:200]
-                agy_install_state.update(state="error", error=msg)
+                msg = (last_line or "Cài đặt Antigravity CLI thất bại")[:200]
+                agy_install_state.update(state="error", step="error", detail=None, error=msg)
         if ok:
             quota_now.set()
+    except subprocess.TimeoutExpired:
+        if p:
+            p.kill()
+        with _agy_install_lock:
+            agy_install_state.update(state="error", step="error", detail=None, error="Quá thời gian cài đặt Antigravity CLI (180s).")
     except Exception as e:
         log_error(f"agy install error: {e}", exc=e)
         with _agy_install_lock:
-            agy_install_state.update(state="error", error=str(e)[:200])
+            agy_install_state.update(state="error", step="error", detail=None, error=str(e)[:200])
+    finally:
+        if p and p.stdout:
+            try:
+                p.stdout.close()
+            except OSError:
+                pass
 
 
 def start_agy_install():
     if find_agy():
         with _agy_install_lock:
-            agy_install_state.update(state="done", error=None)
-        return {"state": "done", "error": None, "agy_ok": True}
+            agy_install_state.update(state="done", step="done", detail=None, error=None)
+            return {**agy_install_state, "agy_ok": True}
     if sys.platform != "win32":
-        return {"state": "error", "error": "Chỉ hỗ trợ cài tự động trên Windows.", "agy_ok": False}
+        return {"state": "error", "step": "error", "detail": None, "error": "Chỉ hỗ trợ cài tự động trên Windows.", "agy_ok": False}
     with _agy_install_lock:
         if agy_install_state["state"] == "running":
             return {**agy_install_state, "agy_ok": False}
-        agy_install_state.update(state="running", error=None)
+        agy_install_state.update(state="running", step="downloading", detail="Đang tải bộ cài Antigravity CLI…", error=None)
     threading.Thread(target=_run_agy_install, daemon=True).start()
-    return {"state": "running", "error": None, "agy_ok": False}
+    return {"state": "running", "step": "downloading", "detail": "Đang tải bộ cài Antigravity CLI…", "error": None, "agy_ok": False}
 
 
 def get_agy_install():
@@ -872,19 +906,46 @@ TOTAL_KEYS = ("requests", "input", "output", "cache_write", "cache_read", "last"
 WIN_5H = 5 * 3600
 
 
+def _median_cap(values):
+    valid = sorted(v for v in values if v > 0)
+    if not valid:
+        return None
+    n = len(valid)
+    return valid[n // 2] if n % 2 else (valid[n // 2 - 1] + valid[n // 2]) // 2
+
+
 def estimate_5h(conn, email, now, exhausted_until):
+    gem_sql = " AND LOWER(model) LIKE '%gemini%'"
     reqs, tokens, oldest = conn.execute(
-        "SELECT COUNT(*), COALESCE(SUM(inp+out+cw+cr),0), MIN(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?",
+        f"SELECT COUNT(*), COALESCE(SUM(inp+out+cw+cr),0), MIN(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?{gem_sql}",
         (email, now - WIN_5H, now + 1),
     ).fetchone()
+    grp = "gemini"
+    if reqs == 0:
+        all_reqs, all_tokens, all_oldest = conn.execute(
+            "SELECT COUNT(*), COALESCE(SUM(inp+out+cw+cr),0), MIN(ts) FROM gen WHERE acct=? AND ts>=? AND ts<?",
+            (email, now - WIN_5H, now + 1),
+        ).fetchone()
+        if all_reqs > 0:
+            reqs, tokens, oldest, grp = all_reqs, all_tokens, all_oldest, "all"
+
+    ex_rows = [r[0] for r in conn.execute("SELECT ts FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 5", (email,))]
     caps = [
         conn.execute(
-            "SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?",
+            f"SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?{gem_sql if grp == 'gemini' else ''}",
             (email, ex_ts - WIN_5H, ex_ts),
         ).fetchone()[0]
-        for (ex_ts,) in conn.execute("SELECT ts FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 5", (email,))
+        for ex_ts in ex_rows
     ]
-    cap = max((v for v in caps if v > 0), default=None)
+    cap = _median_cap(caps)
+    if cap is None and grp == "gemini" and ex_rows:
+        cap = _median_cap([
+            conn.execute(
+                "SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?",
+                (email, ex_ts - WIN_5H, ex_ts),
+            ).fetchone()[0]
+            for ex_ts in ex_rows
+        ])
     active_ex = exhausted_until if exhausted_until and exhausted_until > now else None
     if active_ex:
         remain = 0
@@ -900,6 +961,7 @@ def estimate_5h(conn, email, now, exhausted_until):
         "requests": reqs,
         "cap": cap,
         "calibrated": bool(cap),
+        "group": grp,
         "reset": active_ex or (oldest + WIN_5H if oldest else None),
     }
 
@@ -1124,9 +1186,9 @@ class Server(ThreadingHTTPServer):
 _win_icons = []
 
 
-def _find_window():
+def _find_windows():
     if sys.platform != "win32":
-        return None
+        return []
     u32 = ctypes.windll.user32
     u32.IsWindowVisible.argtypes = [ctypes.c_void_p]
     u32.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
@@ -1143,11 +1205,15 @@ def _find_window():
                 u32.GetWindowTextW(hwnd, buf, n + 1)
                 if buf.value.startswith("Agy Quota"):
                     found.append(hwnd)
-                    return 0
         return 1
 
     u32.EnumWindows(enum_cb(_cb), 0)
-    return found[0] if found else None
+    return found
+
+
+def _find_window():
+    wins = _find_windows()
+    return wins[0] if wins else None
 
 
 def _set_window_aumid(hwnd, ico_path):
@@ -1246,7 +1312,7 @@ def open_window(url):
     wv2_dll = os.path.join(BASE, "webview2", "WebView2Loader.dll")
     if sys.platform == "win32" and os.path.exists(exe_app) and os.path.exists(wv2_dll) and _has_webview2():
         try:
-            subprocess.Popen([exe_app, "--view", url])
+            state["view_proc"] = subprocess.Popen([exe_app, "--view", url])
             return
         except OSError as e:
             log_error(f"open_window ({exe_app}): {e}", exc=e)
@@ -1255,10 +1321,12 @@ def open_window(url):
                 pf + r"\Google\Chrome\Application\chrome.exe", local + r"\Google\Chrome\Application\chrome.exe"):
         if os.path.exists(exe):
             try:
-                subprocess.Popen([exe, "--app=" + url, "--window-size=1280,860", "--no-first-run",
-                                  "--no-default-browser-check", "--disable-background-mode",
-                                  "--disable-extensions", "--disable-sync",
-                                  "--user-data-dir=" + os.path.join(DATA, "profile")])
+                state["view_proc"] = subprocess.Popen([
+                    exe, "--app=" + url, "--window-size=1280,860", "--no-first-run",
+                    "--no-default-browser-check", "--disable-background-mode",
+                    "--disable-extensions", "--disable-sync",
+                    "--user-data-dir=" + os.path.join(DATA, "profile"),
+                ])
                 threading.Thread(target=_apply_icon_soon, daemon=True).start()
                 return
             except OSError as e:
@@ -1283,6 +1351,31 @@ def focus_or_open(url):
         apply_window_icon(hwnd)
         return
     open_window(url)
+
+
+def close_windows():
+    if sys.platform == "win32":
+        try:
+            u32 = ctypes.windll.user32
+            u32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+            for hwnd in _find_windows():
+                try:
+                    u32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+                except Exception:
+                    pass
+        except Exception:
+            pass
+    proc = state.get("view_proc")
+    state["view_proc"] = None
+    if proc is not None:
+        try:
+            if proc.poll() is None:
+                try:
+                    proc.wait(timeout=0.5)
+                except subprocess.TimeoutExpired:
+                    proc.terminate()
+        except Exception:
+            pass
 
 
 def ensure_icon(path=APP_ICON):
@@ -1523,6 +1616,7 @@ def tray_loop(url):
                     rescan.set()
                     quota_now.set()
                 elif cmd == 1003:
+                    close_windows()
                     remove_tray()
                     os._exit(0)
             return 0
