@@ -91,7 +91,7 @@ class AccountSettings(unittest.TestCase):
 class RefreshQuotasProgress(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
-        self.orig = (A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, dict(A.quota_clock), dict(A.quota), dict(A.shared))
+        self.orig = (A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, A.find_agy, dict(A.quota_clock), dict(A.quota), dict(A.shared))
         A.SETTINGS = os.path.join(self.tmp, "settings.json")
         A.PROFILES = os.path.join(self.tmp, "profiles")
         A.QUOTA_CACHE = os.path.join(self.tmp, "quota_cache.json")
@@ -100,12 +100,13 @@ class RefreshQuotasProgress(unittest.TestCase):
         A.quota.clear()
 
     def tearDown(self):
-        A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, clk, q, sh = self.orig
+        A.SETTINGS, A.PROFILES, A.QUOTA_CACHE, A.signed_in_email, A.fetch_quota, A.find_agy, clk, q, sh = self.orig
         A.quota_clock.clear(); A.quota_clock.update(clk)
         A.quota.clear(); A.quota.update(q)
         A.shared.clear(); A.shared.update(sh)
 
     def test_updates_done_and_total(self):
+        A.find_agy = lambda: "agy"
         A.signed_in_email = lambda: "u2@mail.com"
         A.fetch_quota = lambda prof=None: {"groups": [], "fetched": 1, "error": None}
         A.refresh_quotas()
