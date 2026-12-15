@@ -4,12 +4,63 @@ using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 static class Launcher
 {
+    static readonly object LogLock = new object();
+
+    static void WriteLogFile(string path, string entry)
+    {
+        var dir = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        if (File.Exists(path) && new FileInfo(path).Length > 524288)
+        {
+            var utf8 = new UTF8Encoding(false);
+            byte[] buf;
+            using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+            {
+                var take = (int)Math.Min(262144, fs.Length);
+                fs.Seek(-take, SeekOrigin.End);
+                buf = new byte[take];
+                var read = fs.Read(buf, 0, take);
+                if (read < take) Array.Resize(ref buf, read);
+            }
+            var text = utf8.GetString(buf);
+            var nl = text.IndexOf('\n');
+            if (nl >= 0 && nl + 1 < text.Length) text = text.Substring(nl + 1);
+            File.WriteAllText(path, text, utf8);
+        }
+        File.AppendAllText(path, entry, new UTF8Encoding(false));
+    }
+
+    public static string LogError(string baseDir, string msg)
+    {
+        var entry = "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + "] [launcher] " + msg + Environment.NewLine;
+        var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrEmpty(local)) local = Path.GetTempPath();
+        var paths = new[] {
+            Path.Combine(baseDir, "log", "error.txt"),
+            Path.Combine(local, "AgyQuota", "log", "error.txt")
+        };
+        lock (LogLock)
+        {
+            foreach (var p in paths)
+            {
+                try
+                {
+                    WriteLogFile(p, entry);
+                    return p;
+                }
+                catch { }
+            }
+        }
+        return null;
+    }
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     static extern int SetCurrentProcessExplicitAppUserModelID(string appID);
 
@@ -28,8 +79,10 @@ static class Launcher
             {
                 try
                 {
-                    var p = Path.Combine(d.Trim().Trim('"'), exe);
-                    if (File.Exists(p)) return p;
+                    var dir = d.Trim().Trim('"');
+                    if (dir.IndexOf("\\Microsoft\\WindowsApps", StringComparison.OrdinalIgnoreCase) >= 0) continue;
+                    var p = Path.Combine(dir, exe);
+                    if (File.Exists(p) && new FileInfo(p).Length > 0) return p;
                 }
                 catch { }
             }
@@ -46,30 +99,49 @@ static class Launcher
     static int Main(string[] args)
     {
         var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        AppDomain.CurrentDomain.UnhandledException += delegate(object sender, UnhandledExceptionEventArgs e)
+        {
+            LogError(baseDir, "UnhandledException: " + e.ExceptionObject);
+        };
+        Application.ThreadException += delegate(object sender, ThreadExceptionEventArgs e)
+        {
+            LogError(baseDir, "ThreadException: " + e.Exception);
+        };
         if (args.Length >= 2 && args[0] == "--view")
         {
-            try { SetCurrentProcessExplicitAppUserModelID("AgyQuota.App"); } catch { }
-            try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
-            var wv2Dir = Path.Combine(baseDir, "app", "webview2");
-            try { SetDllDirectory(wv2Dir); } catch { }
-            AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e)
+            try
             {
-                var name = new AssemblyName(e.Name).Name + ".dll";
-                var path = Path.Combine(wv2Dir, name);
-                return File.Exists(path) ? Assembly.LoadFrom(path) : null;
-            };
-            return WebViewHost.Run(args[1], baseDir);
+                try { SetCurrentProcessExplicitAppUserModelID("AgyQuota.App"); } catch { }
+                try { SetProcessDpiAwarenessContext((IntPtr)(-4)); } catch { }
+                var wv2Dir = Path.Combine(baseDir, "app", "webview2");
+                try { SetDllDirectory(wv2Dir); } catch { }
+                AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e)
+                {
+                    var name = new AssemblyName(e.Name).Name + ".dll";
+                    var path = Path.Combine(wv2Dir, name);
+                    return File.Exists(path) ? Assembly.LoadFrom(path) : null;
+                };
+                return WebViewHost.Run(args[1], baseDir);
+            }
+            catch (Exception ex)
+            {
+                var logPath = LogError(baseDir, "WebView2 view error: " + ex);
+                MessageBox.Show("Không thể mở cửa sổ WebView2:\n" + ex.Message + (logPath != null ? "\n\nChi tiết: " + logPath : ""), "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return 1;
+            }
         }
         var script = Path.Combine(baseDir, "app", "agyquota.py");
         if (!File.Exists(script))
         {
-            MessageBox.Show("Không tìm thấy file app\\agyquota.py.", "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            var logPath = LogError(baseDir, "Không tìm thấy file: " + script);
+            MessageBox.Show("Không tìm thấy file app\\agyquota.py." + (logPath != null ? "\n\nChi tiết: " + logPath : ""), "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
         var py = FindPython();
         if (py == null)
         {
-            MessageBox.Show("Không tìm thấy Python. Vui lòng cài đặt Python 3.10+ và chọn \"Add Python to PATH\".", "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            var logPath = LogError(baseDir, "Không tìm thấy Python trong PATH (đã bỏ qua WindowsApps stub).");
+            MessageBox.Show("Không tìm thấy Python. Vui lòng cài đặt Python 3.10+ và chọn \"Add Python to PATH\"." + (logPath != null ? "\n\nChi tiết: " + logPath : ""), "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
         var cmdArgs = Quote(script);
@@ -85,12 +157,19 @@ static class Launcher
                 UseShellExecute = false,
                 CreateNoWindow = true
             };
-            Process.Start(psi);
+            var proc = Process.Start(psi);
+            if (proc != null && proc.WaitForExit(1200) && proc.ExitCode != 0)
+            {
+                var logPath = LogError(baseDir, "Python thoát sớm (exit=" + proc.ExitCode + ", exe=" + py + ")");
+                MessageBox.Show("Agy Quota không thể khởi động (mã lỗi " + proc.ExitCode + ").\nVui lòng kiểm tra file log" + (logPath != null ? ":\n" + logPath : " trong thư mục log\\error.txt."), "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                return proc.ExitCode;
+            }
             return 0;
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Không thể khởi chạy Agy Quota:\n" + ex.Message, "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            var logPath = LogError(baseDir, "Không thể khởi chạy Python (" + py + "): " + ex);
+            MessageBox.Show("Không thể khởi chạy Agy Quota:\n" + ex.Message + (logPath != null ? "\n\nChi tiết: " + logPath : ""), "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
         }
     }
@@ -163,7 +242,8 @@ static class WebViewHost
             }
             catch (Exception ex)
             {
-                MessageBox.Show("Không thể khởi tạo WebView2:\n" + ex.Message, "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                var logPath = Launcher.LogError(baseDir, "WebView2 init error: " + ex);
+                MessageBox.Show("Không thể khởi tạo WebView2:\n" + ex.Message + (logPath != null ? "\n\nChi tiết: " + logPath : ""), "Agy Quota", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 Application.Exit();
             }
         };

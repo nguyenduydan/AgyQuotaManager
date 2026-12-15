@@ -10,7 +10,7 @@ Quota that: chay CLI chinh thuc `agy usage --json`. Moi tai khoan dang nhap qua 
 (data/profiles/<email>, USERPROFILE/HOME + AGY_CLI_FORCE_FILE_TOKEN_STORAGE) nen khong dung phien cua IDE.
 Gom vao data/usage.db, phuc vu UI o http://127.0.0.1:<port>, mo bang cua so Edge/Chrome dang app.
 """
-import ctypes, gc, glob, io, json, os, re, shutil, sqlite3, struct, subprocess, sys, threading, time, zlib
+import ctypes, gc, glob, io, json, os, re, shutil, sqlite3, struct, subprocess, sys, tempfile, threading, time, traceback, zlib
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,7 +33,9 @@ APP_AUMID = "AgyQuota.App"
 PROFILES = os.path.join(DATA, "profiles")
 QUOTA_CACHE = os.path.join(DATA, "quota_cache.json")
 APP_ICON = os.path.join(DATA, "app.ico")
-APP_LOG = os.path.join(DATA, "app.log")
+LOG_DIR = os.path.join(ROOT, "log")
+APP_LOG = os.path.join(LOG_DIR, "error.txt")
+_log_lock = threading.Lock()
 START_TIME = time.time()
 WARN_CHOICES = (0, 10, 15, 20)
 UI_VIEWS = ("classic", "focus")
@@ -274,19 +276,62 @@ def scan_once():
         trim_memory()
 
 
-def log_error(msg):
-    try:
-        os.makedirs(DATA, exist_ok=True)
-        if os.path.exists(APP_LOG) and os.path.getsize(APP_LOG) > 524288:
-            with open(APP_LOG, "rb") as f:
-                f.seek(-262144, os.SEEK_END)
-                tail = f.read().decode("utf-8", "replace").splitlines(True)[1:]
-            with open(APP_LOG, "w", encoding="utf-8") as f:
-                f.writelines(tail)
-        with open(APP_LOG, "a", encoding="utf-8") as f:
-            f.write(f"[{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}] {msg}\n")
-    except OSError:
-        pass
+def _write_log_file(path, entry):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.exists(path) and os.path.getsize(path) > 524288:
+        with open(path, "rb") as f:
+            f.seek(-262144, os.SEEK_END)
+            tail = f.read().decode("utf-8", "replace").splitlines(True)[1:]
+        with open(path, "w", encoding="utf-8") as f:
+            f.writelines(tail)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(entry)
+
+
+def log_error(msg, exc=None):
+    ts = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    detail = ""
+    if exc is True:
+        tb = traceback.format_exc().strip()
+        if tb and tb != "NoneType: None":
+            detail = "\n" + tb
+    elif isinstance(exc, BaseException):
+        tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__)).strip()
+        if tb:
+            detail = "\n" + tb
+    entry = f"[{ts}] [app] {msg}{detail}\n"
+    fallback = os.path.join(os.environ.get("LOCALAPPDATA") or tempfile.gettempdir(), "AgyQuota", "log", "error.txt")
+    with _log_lock:
+        for path in (APP_LOG, fallback):
+            try:
+                _write_log_file(path, entry)
+                return path
+            except OSError:
+                continue
+    return None
+
+
+_orig_sys_excepthook = sys.excepthook
+_orig_threading_excepthook = getattr(threading, "excepthook", None)
+
+
+def _sys_excepthook(exc_type, exc_value, exc_tb):
+    if not issubclass(exc_type, KeyboardInterrupt):
+        log_error(f"Uncaught exception: {exc_value}", exc=exc_value)
+    _orig_sys_excepthook(exc_type, exc_value, exc_tb)
+
+
+def _threading_excepthook(args):
+    if not issubclass(args.exc_type, SystemExit):
+        tname = getattr(args.thread, "name", "thread")
+        log_error(f"Uncaught thread exception ({tname}): {args.exc_value}", exc=args.exc_value)
+    if _orig_threading_excepthook:
+        _orig_threading_excepthook(args)
+
+
+sys.excepthook = _sys_excepthook
+if _orig_threading_excepthook is not None:
+    threading.excepthook = _threading_excepthook
 
 
 def scanner_loop():
@@ -916,7 +961,7 @@ class Handler(BaseHTTPRequestHandler):
                                   {"Content-Disposition": 'attachment; filename="agyquota-%s.csv"' % rng})
             return self._send(404, {"error": "not found"})
         except Exception as e:
-            log_error(f"GET {self.path}: {e}")
+            log_error(f"GET {self.path}: {e}", exc=e)
             return self._send(500, {"error": str(e)})
 
     def do_POST(self):
@@ -956,6 +1001,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         except (ValueError, TypeError, AttributeError, OSError) as e:
             return self._send(400, {"error": str(e)})
+        except Exception as e:
+            log_error(f"POST {self.path}: {e}", exc=e)
+            return self._send(500, {"error": str(e)})
 
 
 class Server(ThreadingHTTPServer):
@@ -1088,20 +1136,29 @@ def open_window(url):
     exe_app = os.path.join(ROOT, "AgyQuota.exe")
     wv2_dll = os.path.join(BASE, "webview2", "WebView2Loader.dll")
     if sys.platform == "win32" and os.path.exists(exe_app) and os.path.exists(wv2_dll) and _has_webview2():
-        subprocess.Popen([exe_app, "--view", url])
-        return
+        try:
+            subprocess.Popen([exe_app, "--view", url])
+            return
+        except OSError as e:
+            log_error(f"open_window ({exe_app}): {e}", exc=e)
     pf, pf86, local = (os.environ.get(k, "") for k in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"))
     for exe in (pf86 + r"\Microsoft\Edge\Application\msedge.exe", pf + r"\Microsoft\Edge\Application\msedge.exe",
                 pf + r"\Google\Chrome\Application\chrome.exe", local + r"\Google\Chrome\Application\chrome.exe"):
         if os.path.exists(exe):
-            subprocess.Popen([exe, "--app=" + url, "--window-size=1280,860", "--no-first-run",
-                              "--no-default-browser-check", "--disable-background-mode",
-                              "--disable-extensions", "--disable-sync",
-                              "--user-data-dir=" + os.path.join(DATA, "profile")])
-            threading.Thread(target=_apply_icon_soon, daemon=True).start()
-            return
+            try:
+                subprocess.Popen([exe, "--app=" + url, "--window-size=1280,860", "--no-first-run",
+                                  "--no-default-browser-check", "--disable-background-mode",
+                                  "--disable-extensions", "--disable-sync",
+                                  "--user-data-dir=" + os.path.join(DATA, "profile")])
+                threading.Thread(target=_apply_icon_soon, daemon=True).start()
+                return
+            except OSError as e:
+                log_error(f"open_window ({exe}): {e}", exc=e)
     import webbrowser
-    webbrowser.open(url)
+    try:
+        webbrowser.open(url)
+    except Exception as e:
+        log_error(f"open_window (webbrowser): {e}", exc=e)
 
 
 def focus_or_open(url):
@@ -1429,4 +1486,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception as e:
+        log_error("main crash", exc=e)
+        raise

@@ -179,7 +179,7 @@ class AppSettingsAndRelease(unittest.TestCase):
             "app/webview2/WebView2Loader.dll",
         })
         self.assertEqual(exe_hdr, b"MZ")
-        self.assertFalse(any(n.startswith("data/") for n in names))
+        self.assertFalse(any(n.startswith(("data/", "log/")) for n in names))
 
     def test_version_consistency(self):
         self.assertRegex(A.APP_VERSION, r"^\d+\.\d+\.\d+$")
@@ -206,6 +206,40 @@ class AppSettingsAndRelease(unittest.TestCase):
         cl = bump_version.insert_changelog("# Changelog\n\n## [1.0.0] - 2026-12-15\n- Init\n", "1.0.1", "2026-12-16", ["fix: bug"])
         self.assertLess(cl.index("## [1.0.1] - 2026-12-16"), cl.index("## [1.0.0] - 2026-12-15"))
         self.assertIn("AgyQuota-v1.0.1-win.zip", cl)
+
+
+class ErrorLogging(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        self.orig = (A.LOG_DIR, A.APP_LOG)
+        A.LOG_DIR = os.path.join(self.tmp, "log")
+        A.APP_LOG = os.path.join(A.LOG_DIR, "error.txt")
+
+    def tearDown(self):
+        A.LOG_DIR, A.APP_LOG = self.orig
+
+    def test_log_path_and_traceback(self):
+        self.assertEqual(os.path.basename(self.orig[0]), "log")
+        self.assertEqual(os.path.basename(self.orig[1]), "error.txt")
+        try:
+            1 / 0
+        except ZeroDivisionError as e:
+            written = A.log_error("chia cho 0", exc=e)
+        self.assertEqual(written, A.APP_LOG)
+        with open(A.APP_LOG, encoding="utf-8") as f:
+            txt = f.read()
+        self.assertRegex(txt, r"^\[\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}\] \[app\] chia cho 0\n")
+        self.assertIn("ZeroDivisionError: division by zero", txt)
+
+    def test_log_rotation(self):
+        os.makedirs(A.LOG_DIR, exist_ok=True)
+        with open(A.APP_LOG, "w", encoding="utf-8") as f:
+            f.write(("x" * 99 + "\n") * 5500)
+        self.assertGreater(os.path.getsize(A.APP_LOG), 524288)
+        A.log_error("sau xoay vong")
+        self.assertLessEqual(os.path.getsize(A.APP_LOG), 300000)
+        with open(A.APP_LOG, encoding="utf-8") as f:
+            self.assertIn("sau xoay vong", f.read())
 
 
 if __name__ == "__main__":
