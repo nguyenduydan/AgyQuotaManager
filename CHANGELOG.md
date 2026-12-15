@@ -17,4 +17,3 @@ Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đ
 ### Hướng dẫn sử dụng nhanh
 1. Tải `AgyQuota-v1.0.0-win.zip` và giải nén vào một thư mục.
 2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
-3. Đối chiếu mã kiểm tra trong `SHA256SUMS.txt` nếu cần xác minh toàn vẹn file.

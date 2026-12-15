@@ -47,22 +47,17 @@ jobs:
         shell: pwsh
         run: python -m unittest discover -s tests -v
 
-      - name: Generate SHA256 checksum
-        shell: pwsh
-        run: |
-          $zipName = "AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
-          $zipPath = "dist/$zipName"
-          if (-not (Test-Path $zipPath)) {
-            Write-Error "Khong tim thay $zipPath"
-            exit 1
-          }
-          $hash = (Get-FileHash $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-          "$hash  $zipName" | Out-File -FilePath "dist/SHA256SUMS.txt" -Encoding ascii
-
       - name: Extract release notes
         shell: pwsh
         run: |
-          python -c "import os, re; ver = '${{ steps.ver.outputs.version }}'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)', txt, re.M | re.S); notes = m.group(1).strip() if m else ''; (open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes + '\n') if notes else None)"
+          $ver = "${{ steps.ver.outputs.version }}"
+          $tag = "${{ steps.ver.outputs.tag }}"
+          $zipName = "AgyQuota-v$ver-win.zip"
+          $dlUrl = "https://github.com/${{ github.repository }}/releases/download/$tag/$zipName"
+          $header = "> **Tải về cho Windows:** [$zipName]($dlUrl)`n> Giải nén file zip và nhấp đúp **``AgyQuota.exe``** để chạy (bỏ qua mục *Source code*)."
+          $body = python -c "import os, re; ver = '$ver'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[{re.escape(ver)}\][^\n]*\n(.*?)(?=^## \[|\Z)', txt, re.M | re.S); print(m.group(1).strip() if m else '')"
+          $notes = if ($body) { "$header`n`n$body" } else { $header }
+          $notes | Out-File -FilePath "dist/RELEASE_NOTES.md" -Encoding utf8
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -71,19 +66,16 @@ jobs:
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
           $zipPath = "dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
-          $sumPath = "dist/SHA256SUMS.txt"
           $notesPath = "dist/RELEASE_NOTES.md"
-          $hasNotes = Test-Path $notesPath
+          if (-not (Test-Path $zipPath)) {
+            Write-Error "Khong tim thay $zipPath"
+            exit 1
+          }
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            if ($hasNotes) {
-              gh release edit $tag --title "Agy Quota $tag" --notes-file $notesPath
-            }
-            gh release upload $tag $zipPath $sumPath --clobber
+            gh release delete-asset $tag SHA256SUMS.txt --yes *> $null
+            gh release edit $tag --title "Agy Quota $tag" --notes-file $notesPath
+            gh release upload $tag $zipPath --clobber
           } else {
-            if ($hasNotes) {
-              gh release create $tag $zipPath $sumPath --title "Agy Quota $tag" --notes-file $notesPath
-            } else {
-              gh release create $tag $zipPath $sumPath --title "Agy Quota $tag" --generate-notes
-            }
+            gh release create $tag $zipPath --title "Agy Quota $tag" --notes-file $notesPath
           }
