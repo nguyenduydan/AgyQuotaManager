@@ -6,7 +6,7 @@ import os
 import sys
 import threading
 import time
-from typing import Optional
+from typing import Any, Optional
 import urllib.request
 
 BASE = os.path.dirname(os.path.abspath(__file__))
