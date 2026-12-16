@@ -414,6 +414,7 @@ class TrayManager:
         on_get_update: Callable[[], dict[str, Any]],
         on_tip: Callable[[], str],
         on_exit: Callable[[], None],
+        on_status: Optional[Callable[[], dict[str, Any]]] = None,
     ) -> None:
         self.config = config
         self.windows = windows
@@ -422,6 +423,7 @@ class TrayManager:
         self.on_get_update = on_get_update
         self.on_tip = on_tip
         self.on_exit = on_exit
+        self.on_status = on_status or (lambda: {})
         self.hwnd: Optional[int] = None
         self.nid: Optional[Any] = None
         self.s32: Optional[Any] = None
@@ -491,6 +493,7 @@ class TrayManager:
         if sys.platform != "win32":
             return
         u32 = ctypes.windll.user32
+        g32 = ctypes.windll.gdi32
         s32 = ctypes.windll.shell32
         k32 = ctypes.windll.kernel32
         WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
@@ -505,6 +508,21 @@ class TrayManager:
 
         class POINT(ctypes.Structure):
             _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+        class RECT(ctypes.Structure):
+            _fields_ = [("left", ctypes.c_long), ("top", ctypes.c_long), ("right", ctypes.c_long), ("bottom", ctypes.c_long)]
+
+        class PAINTSTRUCT(ctypes.Structure):
+            _fields_ = [
+                ("hdc", ctypes.c_void_p), ("fErase", ctypes.c_int), ("rcPaint", RECT),
+                ("fRestore", ctypes.c_int), ("fIncUpdate", ctypes.c_int), ("rgbReserved", ctypes.c_byte * 32),
+            ]
+
+        class TRACKMOUSEEVENT(ctypes.Structure):
+            _fields_ = [
+                ("cbSize", ctypes.c_ulong), ("dwFlags", ctypes.c_ulong),
+                ("hwndTrack", ctypes.c_void_p), ("dwHoverTime", ctypes.c_ulong),
+            ]
 
         class MSG(ctypes.Structure):
             _fields_ = [
@@ -534,18 +552,41 @@ class TrayManager:
         u32.CreateWindowExW.restype = ctypes.c_void_p
         u32.LoadImageW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
         u32.LoadImageW.restype = ctypes.c_void_p
-        u32.CreatePopupMenu.restype = ctypes.c_void_p
-        u32.AppendMenuW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_wchar_p]
-        u32.SetMenuDefaultItem.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
-        u32.TrackPopupMenu.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_void_p, ctypes.c_void_p]
-        u32.DestroyMenu.argtypes = [ctypes.c_void_p]
+        u32.LoadCursorW.argtypes = [ctypes.c_void_p, ctypes.c_size_t]
+        u32.LoadCursorW.restype = ctypes.c_void_p
         u32.GetCursorPos.argtypes = [ctypes.POINTER(POINT)]
         u32.SetForegroundWindow.argtypes = [ctypes.c_void_p]
-        u32.PostMessageW.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+        u32.ShowWindow.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        u32.DestroyWindow.argtypes = [ctypes.c_void_p]
+        u32.InvalidateRect.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_int]
+        u32.BeginPaint.argtypes = [ctypes.c_void_p, ctypes.POINTER(PAINTSTRUCT)]
+        u32.BeginPaint.restype = ctypes.c_void_p
+        u32.EndPaint.argtypes = [ctypes.c_void_p, ctypes.POINTER(PAINTSTRUCT)]
+        u32.FillRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(RECT), ctypes.c_void_p]
+        u32.DrawTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int, ctypes.POINTER(RECT), ctypes.c_uint]
+        u32.TrackMouseEvent.argtypes = [ctypes.POINTER(TRACKMOUSEEVENT)]
+        u32.SystemParametersInfoW.argtypes = [ctypes.c_uint, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
         u32.RegisterWindowMessageW.argtypes = [ctypes.c_wchar_p]
         u32.GetMessageW.argtypes = [ctypes.POINTER(MSG), ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
         u32.TranslateMessage.argtypes = [ctypes.POINTER(MSG)]
         u32.DispatchMessageW.argtypes = [ctypes.POINTER(MSG)]
+        g32.CreateSolidBrush.argtypes = [ctypes.c_ulong]
+        g32.CreateSolidBrush.restype = ctypes.c_void_p
+        g32.CreatePen.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_ulong]
+        g32.CreatePen.restype = ctypes.c_void_p
+        g32.CreateFontW.argtypes = [
+            ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+            ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong,
+            ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_wchar_p,
+        ]
+        g32.CreateFontW.restype = ctypes.c_void_p
+        g32.SelectObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        g32.SelectObject.restype = ctypes.c_void_p
+        g32.DeleteObject.argtypes = [ctypes.c_void_p]
+        g32.SetBkMode.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        g32.SetTextColor.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+        g32.RoundRect.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
+        g32.Ellipse.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int]
         s32.Shell_NotifyIconW.argtypes = [ctypes.c_ulong, ctypes.POINTER(NOTIFYICONDATAW)]
 
         WM_TRAY = 0x8000 + 1
@@ -567,39 +608,223 @@ class TrayManager:
             self.nid = nid
             self.s32 = s32
 
+        menu_state: dict[str, Any] = {"hwnd": None, "rows": [], "hover": -1, "scale": 1.0, "status": {}}
+
+        def _run_cmd(cmd: int) -> None:
+            if cmd == 1001:
+                threading.Thread(target=self.windows.focus_or_open, args=(url,), daemon=True).start()
+            elif cmd == 1002:
+                self.on_rescan()
+            elif cmd == 1005:
+                try:
+                    os.makedirs(self.config.data_dir, exist_ok=True)
+                    os.startfile(self.config.data_dir)
+                except OSError:
+                    pass
+            elif cmd == 1004:
+                try:
+                    self.on_update()
+                except ValueError:
+                    pass
+            elif cmd == 1003:
+                self.on_exit()
+                os._exit(0)
+
+        def _close_menu() -> None:
+            mh = menu_state.get("hwnd")
+            if mh:
+                menu_state["hwnd"] = None
+                u32.DestroyWindow(mh)
+
+        def _menu_wndproc(mhwnd, msg, wp, lp):
+            sc = menu_state["scale"]
+            s = lambda px: max(1, round(px * sc))
+            if msg == 0x000F:  # WM_PAINT
+                ps = PAINTSTRUCT()
+                hdc = u32.BeginPaint(mhwnd, ctypes.byref(ps))
+                rc = RECT(0, 0, menu_state["w"], menu_state["h"])
+                bg_br = g32.CreateSolidBrush(0x00201A18)  # #181A20
+                u32.FillRect(hdc, ctypes.byref(rc), bg_br)
+                g32.DeleteObject(bg_br)
+                g32.SetBkMode(hdc, 1)
+                f_bold = g32.CreateFontW(-s(13), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
+                f_reg = g32.CreateFontW(-s(13), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
+                f_sub = g32.CreateFontW(-s(11), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Segoe UI")
+                st = menu_state["status"]
+                if st.get("account"):
+                    hdr_br = g32.CreateSolidBrush(0x002A221F)
+                    hdr_pen = g32.CreatePen(0, 1, 0x002A221F)
+                    op = g32.SelectObject(hdc, hdr_pen)
+                    ob = g32.SelectObject(hdc, hdr_br)
+                    g32.RoundRect(hdc, s(8), s(8), menu_state["w"] - s(8), s(56), s(8), s(8))
+                    g32.SelectObject(hdc, ob)
+                    g32.SelectObject(hdc, op)
+                    g32.DeleteObject(hdr_br)
+                    g32.DeleteObject(hdr_pen)
+                    pct = st.get("pct")
+                    dot_col = 0x004444EF if pct == 0 else (0x000B9EF5 if pct is not None and pct <= 15 else 0x005EC522)
+                    dot_br = g32.CreateSolidBrush(dot_col)
+                    dot_pen = g32.CreatePen(0, 1, dot_col)
+                    op = g32.SelectObject(hdc, dot_pen)
+                    ob = g32.SelectObject(hdc, dot_br)
+                    g32.Ellipse(hdc, s(18), s(19), s(26), s(27))
+                    g32.SelectObject(hdc, ob)
+                    g32.SelectObject(hdc, op)
+                    g32.DeleteObject(dot_br)
+                    g32.DeleteObject(dot_pen)
+                    g32.SelectObject(hdc, f_bold)
+                    g32.SetTextColor(hdc, 0x00F9F5F1)
+                    tr = RECT(s(32), s(13), menu_state["w"] - s(16), s(33))
+                    u32.DrawTextW(hdc, st["account"], -1, ctypes.byref(tr), 0x8024)
+                    g32.SelectObject(hdc, f_sub)
+                    g32.SetTextColor(hdc, 0x00B8A394)
+                    sr = RECT(s(32), s(33), menu_state["w"] - s(16), s(51))
+                    u32.DrawTextW(hdc, st.get("quota") or "Đang sử dụng", -1, ctypes.byref(sr), 0x8024)
+                for idx, row in enumerate(menu_state["rows"]):
+                    y0, y1 = row["y0"], row["y1"]
+                    if row["kind"] == "sep":
+                        sep_br = g32.CreateSolidBrush(0x00352B27)
+                        u32.FillRect(hdc, ctypes.byref(RECT(s(12), y0 + s(4), menu_state["w"] - s(12), y0 + s(5))), sep_br)
+                        g32.DeleteObject(sep_br)
+                        continue
+                    hov = idx == menu_state["hover"]
+                    if hov:
+                        h_br = g32.CreateSolidBrush(0x00362B26)
+                        h_pen = g32.CreatePen(0, 1, 0x00362B26)
+                        op = g32.SelectObject(hdc, h_pen)
+                        ob = g32.SelectObject(hdc, h_br)
+                        g32.RoundRect(hdc, s(6), y0 + s(1), menu_state["w"] - s(6), y1 - s(1), s(6), s(6))
+                        g32.SelectObject(hdc, ob)
+                        g32.SelectObject(hdc, op)
+                        g32.DeleteObject(h_br)
+                        g32.DeleteObject(h_pen)
+                    g32.SelectObject(hdc, f_bold if row.get("bold") else f_reg)
+                    col = row.get("color", 0x00F9F5F1)
+                    if row.get("danger") and hov:
+                        col = 0x007171F8
+                    g32.SetTextColor(hdc, col)
+                    ir = RECT(s(14), y0, menu_state["w"] - s(14), y1)
+                    u32.DrawTextW(hdc, row["label"], -1, ctypes.byref(ir), 0x8024)
+                g32.DeleteObject(f_bold)
+                g32.DeleteObject(f_reg)
+                g32.DeleteObject(f_sub)
+                u32.EndPaint(mhwnd, ctypes.byref(ps))
+                return 0
+            if msg == 0x0200:  # WM_MOUSEMOVE
+                my = ctypes.c_short((lp >> 16) & 0xFFFF).value
+                hit = next((i for i, r in enumerate(menu_state["rows"]) if r["kind"] == "item" and r["y0"] <= my < r["y1"]), -1)
+                if hit != menu_state["hover"]:
+                    menu_state["hover"] = hit
+                    u32.InvalidateRect(mhwnd, None, 0)
+                tme = TRACKMOUSEEVENT(cbSize=ctypes.sizeof(TRACKMOUSEEVENT), dwFlags=0x0002, hwndTrack=mhwnd, dwHoverTime=0)
+                u32.TrackMouseEvent(ctypes.byref(tme))
+                return 0
+            if msg == 0x02A3:  # WM_MOUSELEAVE
+                if menu_state["hover"] != -1:
+                    menu_state["hover"] = -1
+                    u32.InvalidateRect(mhwnd, None, 0)
+                return 0
+            if msg == 0x0202:  # WM_LBUTTONUP
+                my = ctypes.c_short((lp >> 16) & 0xFFFF).value
+                row = next((r for r in menu_state["rows"] if r["kind"] == "item" and r["y0"] <= my < r["y1"]), None)
+                _close_menu()
+                if row:
+                    _run_cmd(row["id"])
+                return 0
+            if msg == 0x0100:  # WM_KEYDOWN
+                if wp == 0x1B:  # VK_ESCAPE
+                    _close_menu()
+                elif wp in (0x26, 0x28):  # VK_UP / VK_DOWN
+                    idxs = [i for i, r in enumerate(menu_state["rows"]) if r["kind"] == "item"]
+                    if idxs:
+                        cur = menu_state["hover"]
+                        pos = idxs.index(cur) if cur in idxs else (-1 if wp == 0x28 else 0)
+                        menu_state["hover"] = idxs[(pos + (1 if wp == 0x28 else -1)) % len(idxs)]
+                        u32.InvalidateRect(mhwnd, None, 0)
+                elif wp == 0x0D and menu_state["hover"] >= 0:  # VK_RETURN
+                    row = menu_state["rows"][menu_state["hover"]]
+                    _close_menu()
+                    if row["kind"] == "item":
+                        _run_cmd(row["id"])
+                return 0
+            if msg == 0x0006 and (wp & 0xFFFF) == 0:  # WM_ACTIVATE -> WA_INACTIVE
+                _close_menu()
+                return 0
+            return u32.DefWindowProcW(mhwnd, msg, wp, lp)
+
+        menu_cb = WNDPROC(_menu_wndproc)
+        menu_wc = WNDCLASSEXW(
+            cbSize=ctypes.sizeof(WNDCLASSEXW),
+            lpfnWndProc=menu_cb,
+            hInstance=hinst,
+            hCursor=u32.LoadCursorW(None, 32512),
+            lpszClassName="AgyQuotaTrayMenuWnd",
+        )
+        u32.RegisterClassExW(ctypes.byref(menu_wc))
+
+        def _show_menu() -> None:
+            _close_menu()
+            pt = POINT()
+            u32.GetCursorPos(ctypes.byref(pt))
+            try:
+                u32.GetDpiForWindow.argtypes = [ctypes.c_void_p]
+                u32.GetDpiForWindow.restype = ctypes.c_uint
+                dpi = u32.GetDpiForWindow(hwnd) or 96
+            except Exception:
+                dpi = 96
+            sc = dpi / 96.0
+            s = lambda px: max(1, round(px * sc))
+            st = self.on_status() or {}
+            upd = self.on_get_update()
+            items: list[dict[str, Any]] = [
+                {"kind": "item", "id": 1001, "label": "Mở Agy Quota", "bold": True},
+                {"kind": "item", "id": 1002, "label": "Làm mới ngay"},
+                {"kind": "item", "id": 1005, "label": "Mở thư mục dữ liệu"},
+            ]
+            if upd.get("available") and upd.get("latest"):
+                items.append({"kind": "item", "id": 1004, "label": f"Cập nhật lên v{upd['latest']}", "color": 0x00F8BD38})
+            items.append({"kind": "sep"})
+            items.append({"kind": "item", "id": 1003, "label": "Thoát Agy Quota", "danger": True})
+
+            y = s(62) if st.get("account") else s(8)
+            rows = []
+            for it in items:
+                h = s(9) if it["kind"] == "sep" else s(32)
+                rows.append({**it, "y0": y, "y1": y + h})
+                y += h
+            w, h = s(238), y + s(8)
+
+            wa = RECT()
+            u32.SystemParametersInfoW(0x0030, 0, ctypes.byref(wa), 0)
+            mx = max(wa.left + 4, min(pt.x - w // 2, wa.right - w - 4))
+            my = pt.y - h - 6 if pt.y - h - 6 >= wa.top + 4 else min(pt.y + 6, wa.bottom - h - 4)
+
+            mh = u32.CreateWindowExW(
+                0x00000088,  # WS_EX_TOPMOST | WS_EX_TOOLWINDOW
+                "AgyQuotaTrayMenuWnd",
+                "",
+                0x80000000,  # WS_POPUP
+                mx, my, w, h,
+                hwnd, None, hinst, None,
+            )
+            try:
+                dwm = ctypes.windll.dwmapi
+                dwm.DwmSetWindowAttribute.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p, ctypes.c_uint]
+                dwm.DwmSetWindowAttribute(mh, 33, ctypes.byref(ctypes.c_int(2)), 4)
+                dwm.DwmSetWindowAttribute(mh, 34, ctypes.byref(ctypes.c_int(0x00392E2A)), 4)
+            except Exception:
+                pass
+            menu_state.update(hwnd=mh, rows=rows, hover=-1, scale=sc, status=st, w=w, h=h)
+            u32.ShowWindow(mh, 5)
+            u32.SetForegroundWindow(mh)
+
         def _wndproc(hwnd, msg, wp, lp):
             if msg == WM_TRAY:
                 ev = lp & 0xFFFF
                 if ev == 0x0202:
                     threading.Thread(target=self.windows.focus_or_open, args=(url,), daemon=True).start()
                 elif ev == 0x0205:
-                    pt = POINT()
-                    u32.GetCursorPos(ctypes.byref(pt))
-                    hm = u32.CreatePopupMenu()
-                    u32.AppendMenuW(hm, 0x0000, 1001, "Mở Agy Quota")
-                    u32.AppendMenuW(hm, 0x0000, 1002, "Làm mới ngay")
-                    upd = self.on_get_update()
-                    if upd.get("available") and upd.get("latest"):
-                        u32.AppendMenuW(hm, 0x0000, 1004, f"Cập nhật lên v{upd['latest']}")
-                    u32.AppendMenuW(hm, 0x0800, 0, None)
-                    u32.AppendMenuW(hm, 0x0000, 1003, "Thoát Agy Quota")
-                    u32.SetMenuDefaultItem(hm, 1001, 0)
-                    u32.SetForegroundWindow(hwnd)
-                    cmd = u32.TrackPopupMenu(hm, 0x0182, pt.x, pt.y, 0, hwnd, None)
-                    u32.DestroyMenu(hm)
-                    u32.PostMessageW(hwnd, 0, 0, 0)
-                    if cmd == 1001:
-                        threading.Thread(target=self.windows.focus_or_open, args=(url,), daemon=True).start()
-                    elif cmd == 1002:
-                        self.on_rescan()
-                    elif cmd == 1004:
-                        try:
-                            self.on_update()
-                        except ValueError:
-                            pass
-                    elif cmd == 1003:
-                        self.on_exit()
-                        os._exit(0)
+                    _show_menu()
                 return 0
             if WM_TASKBAR and msg == WM_TASKBAR:
                 _add_tray(hwnd)

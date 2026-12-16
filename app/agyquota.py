@@ -77,7 +77,32 @@ class AgyQuotaApp:
             on_get_update=self.updater.get_status,
             on_tip=self.quota.summary_tip,
             on_exit=self.shutdown,
+            on_status=self.tray_status,
         )
+
+    def tray_status(self) -> dict[str, Any]:
+        """Trả về thông tin tài khoản đang sử dụng và % quota để hiện trên menu tray."""
+        try:
+            accts = self.db.accounts(0, self.settings.load()["accounts"], self.quota.quota, self.quota.shared["email"])
+        except Exception:
+            return {}
+        cur = next((a for a in accts if a.get("current")), None)
+        if not cur:
+            return {}
+        name = cur.get("alias") or cur["email"].split("@")[0]
+        gs = (cur.get("quota") or {}).get("groups")
+        if gs:
+            bs = [b for b in gs[0].get("buckets", []) if b.get("remaining") is not None]
+            if bs:
+                pct = round(min(b["remaining"] for b in bs) * 100)
+                win_lbl = {"5h": "5h", "weekly": "Tuần"}
+                parts = [f"{win_lbl.get(b.get('window', ''), b.get('window', ''))} {round(b['remaining'] * 100)}%" for b in bs[:2]]
+                return {"account": name, "quota": " · ".join(parts), "pct": pct}
+        est = cur.get("est") or {}
+        if est.get("remain") is not None:
+            pct = round(est["remain"])
+            return {"account": name, "quota": f"Ước lượng ~{pct}%", "pct": pct}
+        return {"account": name, "quota": "Chưa có dữ liệu quota", "pct": None}
 
     def _notify(self, title: str, body: str) -> None:
         self.tray.notify(title, body)
