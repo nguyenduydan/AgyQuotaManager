@@ -50,3 +50,24 @@ Filename: "{app}\AgyQuota.exe"; Description: "{cm:LaunchProgram,Agy Quota}"; Fla
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\app\core\__pycache__"
 Type: filesandordirs; Name: "{app}\app\__pycache__"
+
+[Code]
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  AppDir: string;
+begin
+  if (CurUninstallStep = usPostUninstall) and (not UninstallSilent) then
+  begin
+    if MsgBox(
+      'Do you also want to delete all saved data, profiles, and logs (remove the entire AgyQuota folder)?',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2
+    ) = IDYES then
+    begin
+      AppDir := ExpandConstant('{app}');
+      DelTree(AppDir + '\data', True, True, True);
+      DelTree(AppDir + '\log', True, True, True);
+      DelTree(AppDir + '\app', True, True, True);
+      RemoveDir(AppDir);
+    end;
+  end;
+end;
