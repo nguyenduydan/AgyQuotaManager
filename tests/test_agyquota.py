@@ -227,6 +227,36 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertEqual(exe_hdr, b"MZ")
         self.assertFalse(any(n.startswith(("data/", "log/")) for n in names))
 
+    def test_start_menu_shortcut_creation(self):
+        from core.desktop import ensure_start_menu_shortcut
+        if os.name != "nt":
+            self.skipTest("Windows only")
+        root_tmp = os.path.join(self.tmp, "app_root")
+        programs_tmp = os.path.join(self.tmp, "programs")
+        os.makedirs(root_tmp, exist_ok=True)
+        # Không có AgyQuota.exe thì bỏ qua, trả về False
+        self.assertFalse(ensure_start_menu_shortcut(root_tmp, "", programs_dir=programs_tmp))
+        # Có AgyQuota.exe thì tạo Agy Quota.lnk trong programs_dir
+        exe_stub = os.path.join(root_tmp, "AgyQuota.exe")
+        with open(exe_stub, "wb") as f:
+            f.write(b"MZ")
+        ico = A.ensure_icon(os.path.join(root_tmp, "data", "app.ico"))
+        ok = ensure_start_menu_shortcut(root_tmp, ico, programs_dir=programs_tmp)
+        self.assertTrue(ok)
+        self.assertTrue(os.path.exists(os.path.join(programs_tmp, "Agy Quota.lnk")))
+
+    def test_installer_script_and_build_helper(self):
+        iss = os.path.join(ROOT, "scripts", "installer.iss")
+        self.assertTrue(os.path.exists(iss))
+        with open(iss, encoding="utf-8") as f:
+            txt = f.read()
+        self.assertIn("AgyQuota-Setup-v{#AppVersion}-win", txt)
+        self.assertIn(r"{autoprograms}\Agy Quota", txt)
+        with mock.patch.object(build_release, "_find_iscc", return_value=None):
+            self.assertIsNone(build_release.build_installer(self.tmp, required=False))
+            with self.assertRaises(FileNotFoundError):
+                build_release.build_installer(self.tmp, required=True)
+
     def test_version_consistency(self):
         self.assertRegex(A.APP_VERSION, r"^\d+\.\d+\.\d+$")
         with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as f:

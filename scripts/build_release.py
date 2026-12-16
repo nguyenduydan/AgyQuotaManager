@@ -116,8 +116,59 @@ def build_zip(out_dir=None):
     return zip_path
 
 
+import shutil
+
+
+def _find_iscc():
+    found = shutil.which("iscc")
+    if found:
+        return found
+    for base in (os.environ.get("ProgramFiles(x86)", ""), os.environ.get("ProgramFiles", ""), os.environ.get("LOCALAPPDATA", "")):
+        if not base:
+            continue
+        p = os.path.join(base, "Inno Setup 6", "ISCC.exe")
+        if os.path.exists(p):
+            return p
+    return None
+
+
+def build_installer(out_dir=None, required=False):
+    iscc = _find_iscc()
+    if not iscc:
+        if required:
+            raise FileNotFoundError("Khong tim thay ISCC.exe (Inno Setup 6)")
+        return None
+    exe_path = os.path.join(BASE, "AgyQuota.exe")
+    cs_path = os.path.join(BASE, "scripts", "launcher.cs")
+    if not os.path.exists(exe_path) or os.path.getmtime(exe_path) < os.path.getmtime(cs_path):
+        build_exe(exe_path)
+    ensure_icon()
+    out_dir = out_dir or os.path.join(BASE, "dist")
+    os.makedirs(out_dir, exist_ok=True)
+    iss_path = os.path.join(BASE, "scripts", "installer.iss")
+    r = subprocess.run(
+        [iscc, "/Q", f"/DAppVersion={APP_VERSION}", f"/O{out_dir}", iss_path],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
+    if r.returncode != 0:
+        raise RuntimeError((r.stdout + r.stderr).strip() or "Bien dich AgyQuota-Setup.exe that bai")
+    setup_path = os.path.join(out_dir, f"AgyQuota-Setup-v{APP_VERSION}-win.exe")
+    if not os.path.exists(setup_path):
+        raise FileNotFoundError(f"Khong thay file installer: {setup_path}")
+    return setup_path
+
+
 if __name__ == "__main__":
+    require_installer = "--installer" in sys.argv[1:]
     e = build_exe()
     p = build_zip()
     print(f"Built {e} ({os.path.getsize(e)} bytes)")
     print(f"Created {p} ({os.path.getsize(p)} bytes)")
+    s = build_installer(required=require_installer)
+    if s:
+        print(f"Created {s} ({os.path.getsize(s)} bytes)")
+    else:
+        print("Skipped installer (Inno Setup 6 ISCC.exe not found)")

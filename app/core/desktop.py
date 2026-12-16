@@ -10,7 +10,57 @@ import time
 from typing import Any, Callable, Optional
 import zlib
 
-from core.config import AppConfig, ErrorLogger, SettingsStore
+from core.config import AppConfig, ErrorLogger, NO_WINDOW, SettingsStore
+
+
+def ensure_start_menu_shortcut(
+    root_dir: str,
+    icon_path: str,
+    programs_dir: Optional[str] = None,
+) -> bool:
+    """Tạo hoặc cập nhật shortcut 'Agy Quota' trong Start Menu để tìm qua Windows Search."""
+    if sys.platform != "win32":
+        return False
+    exe_path = os.path.join(root_dir, "AgyQuota.exe")
+    if not os.path.exists(exe_path):
+        return False
+    target_dir = programs_dir or os.path.join(
+        os.environ.get("APPDATA", ""),
+        "Microsoft",
+        "Windows",
+        "Start Menu",
+        "Programs",
+    )
+    if not target_dir:
+        return False
+    os.makedirs(target_dir, exist_ok=True)
+    lnk_path = os.path.join(target_dir, "Agy Quota.lnk")
+    ps_script = (
+        "$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:AGY_LNK_PATH);"
+        "$s.TargetPath = $env:AGY_LNK_TARGET;"
+        "$s.WorkingDirectory = $env:AGY_LNK_WORKDIR;"
+        "$s.Description = 'Agy Quota - Theo doi quota Google Antigravity';"
+        "if ($env:AGY_LNK_ICON -and (Test-Path $env:AGY_LNK_ICON)) { $s.IconLocation = $env:AGY_LNK_ICON + ',0' };"
+        "$s.Save()"
+    )
+    env = os.environ.copy()
+    env.update({
+        "AGY_LNK_PATH": lnk_path,
+        "AGY_LNK_TARGET": exe_path,
+        "AGY_LNK_WORKDIR": root_dir,
+        "AGY_LNK_ICON": icon_path or "",
+    })
+    try:
+        r = subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", ps_script],
+            env=env,
+            capture_output=True,
+            timeout=10,
+            creationflags=NO_WINDOW,
+        )
+        return r.returncode == 0 and os.path.exists(lnk_path)
+    except Exception:
+        return False
 
 
 def ensure_icon(path: str) -> str:
@@ -396,6 +446,11 @@ class TrayManager:
             s32.SetCurrentProcessExplicitAppUserModelID(self.config.app_aumid)
         except Exception:
             pass
+        threading.Thread(
+            target=ensure_start_menu_shortcut,
+            args=(self.config.root_dir, ico),
+            daemon=True,
+        ).start()
 
     def remove(self) -> None:
         """Gỡ biểu tượng khỏi khay hệ thống."""

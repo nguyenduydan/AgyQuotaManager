@@ -1,47 +1,140 @@
-# Agy Quota
+# ⚡ Agy Quota
 
-Công cụ gọn nhẹ (100% Python stdlib, không cần cài thêm thư viện ngoài) giúp theo dõi quota Google Antigravity theo từng tài khoản, thống kê token sử dụng từ log local và hiển thị trên giao diện desktop qua Edge/Chrome App Mode + System Tray.
+> **Trình theo dõi quota Google Antigravity & thống kê token local siêu nhẹ cho Windows**
 
-## Hướng dẫn sử dụng nhanh
+[![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%2F%2011-0078D4?style=flat-square&logo=windows)](https://github.com/nguyenduydan/AgyQuotaManager)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![Dependencies](https://img.shields.io/badge/Dependencies-100%25%20Stdlib-10B981?style=flat-square)](https://docs.python.org/3/library/)
+[![Release](https://img.shields.io/github/v/release/nguyenduydan/AgyQuotaManager?style=flat-square&color=8B5CF6&label=Release)](https://github.com/nguyenduydan/AgyQuotaManager/releases/latest)
 
-1. Tải `AgyQuota-v<version>-win.zip` tại [Releases](https://github.com/nguyenduydan/AgyQuotaManager/releases/latest) và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+[Cài đặt nhanh](#-cài-đặt--khởi-chạy-nhanh) · [Tính năng](#-tính-năng-nổi-bật) · [Tham số dòng lệnh](#-tham-số-dòng-lệnh) · [Cấu trúc dự án](#-cấu-trúc-dự-án) · [Đóng gói & Phát hành](#-đóng-gói--phát-hành)
 
-## Tính năng chính
+---
 
-- **Theo dõi quota thực tế nhiều tài khoản** qua CLI chính thức `agy usage --json` (mỗi tài khoản một profile cô lập trong `data/profiles/`, không đụng phiên IDE đang dùng).
-- **Thống kê sử dụng chi tiết** từ log/SQLite local (`~/.gemini/*`): lượt gọi, token input/output/cache, biểu đồ theo giờ/ngày/tuần, lọc theo khoảng thời gian, xuất CSV.
-- **System Tray chính chủ trên Windows:**
-  - Click trái để mở/đưa cửa sổ lên trước; click phải để mở nhanh, làm mới ngay hoặc thoát app.
-  - Tooltip hiển thị % quota các tài khoản; bắn thông báo Windows khi quota chạm ngưỡng thấp hoặc hồi lại.
-  - Tùy chọn **Đóng cửa sổ ẩn xuống System Tray** hoặc **Đóng cửa sổ là thoát hẳn app**, **Khởi động cùng Windows**, quản lý **Tài khoản đã ẩn** ngay trong mục Cài đặt (⚙).
-- **Nhẹ hệ thống:** Tải quota song song, cache snapshot khởi động nhanh, tự thu hồi RAM Working Set và hiển thị chỉ số RAM/CPU ngay trên header.
+**Agy Quota** giúp bạn giám sát hạn mức (`quota`) thực tế của nhiều tài khoản Google Antigravity cùng lúc, phân tích chi tiết mức tiêu thụ token từ log nội bộ (`~/.gemini/*`), và hoạt động gọn gàng như một ứng dụng desktop Windows chính chủ (WebView2 + System Tray) — **không cần cài thêm bất kỳ thư viện Python bên thứ ba nào**.
 
-## Yêu cầu
+---
 
-- Windows 10 / 11 (khuyến nghị)
-- Python 3.10 trở lên (có sẵn `pythonw` / `python`)
-- Microsoft Edge hoặc Google Chrome (để mở cửa sổ giao diện app)
-- CLI `agy` (để lấy quota trực tiếp từ Google)
+## ✨ Tính năng nổi bật
 
-## Cách chạy
+### 1. Theo dõi Quota đa tài khoản cô lập
+- Lấy số liệu trực tiếp từ CLI chính thức `agy usage --json` (chạy ngầm hoàn toàn, không bật cửa sổ console).
+- Mỗi tài khoản sử dụng một **profile độc lập** trong `data/profiles/`, không xung đột với phiên IDE đang mở.
+- Hỗ trợ đăng nhập thêm tài khoản và tự động cài đặt `agy` CLI ngay trong giao diện ứng dụng.
+- Bổ sung **bể ước lượng chu kỳ 5h** tính từ log local khi cần theo dõi nhanh.
 
-Nhấp đúp **`AgyQuota.exe`** (hoặc chạy `python app/agyquota.py`).
+### 2. Hai chế độ giao diện & Bể nước trực quan
+- **Chế độ Gọn (Multi-account Grid):** Bể nước ngang chuyển động, thanh trượt điều chỉnh **1 – 2 – 4 – 6 cột**, tab danh sách phân trang, hỗ trợ lọc và sắp xếp tài khoản.
+- **Chế độ Tập trung (Focus View):** Bể nước `%` kích thước lớn, hiển thị nổi bật tổng token hôm nay (`Input` / `Output` / `Cache`, tỉ lệ `Cache hit`) và thanh tiến trình cho từng nhóm model (`Gemini`, `Claude & GPT`).
+- Tự động ghi nhớ chế độ giao diện và tuỳ chọn cá nhân vào `data/settings.json`.
 
-Tuỳ chọn dòng lệnh:
-- `--no-window`: chạy ngầm dưới System Tray, không mở cửa sổ ngay.
-- `--no-tray`: chạy không tạo icon System Tray (tự thoát sau 45s khi đóng cửa sổ).
+### 3. Thống kê Token chuyên sâu từ Log Local
+- Quét và tổng hợp dữ liệu sử dụng từ `~/.gemini/*` vào SQLite cache nội bộ.
+- Theo dõi số lượt gọi, token `Input` / `Output` / `Cache`, và tỉ lệ `Cache hit`.
+- Biểu đồ trực quan theo **giờ / ngày / tuần**, lọc theo khoảng thời gian, bảng chi tiết theo log & model, hỗ trợ **xuất file CSV**.
 
-## Đóng gói bản Release
+### 4. Trải nghiệm Desktop Windows & System Tray
+- **Cửa sổ Native:** Khởi chạy qua `AgyQuota.exe` (tích hợp **WebView2**, tự động fallback sang Microsoft Edge / Google Chrome App Mode), dark titlebar và icon riêng trên Taskbar.
+- **System Tray thông minh:**
+  - *Click trái:* Mở hoặc đưa cửa sổ lên trên cùng.
+  - *Click phải:* Mở nhanh, làm mới dữ liệu ngay, kiểm tra cập nhật hoặc thoát app.
+  - *Tooltip & Thông báo:* Hiển thị `%` quota các tài khoản; gửi thông báo Windows khi quota chạm ngưỡng thấp, hết hoặc hồi lại.
+- **Tuỳ biến linh hoạt (`⚙ Cài đặt`):** Đóng cửa sổ ẩn xuống Tray hoặc thoát hẳn, khởi động cùng Windows, quản lý tài khoản đã ẩn, xoá cache dữ liệu.
+- **Tự động cập nhật:** Kiểm tra và nâng cấp phiên bản mới trực tiếp từ GitHub Releases ngay trong ứng dụng.
 
-Chạy:
+### 5. Tối ưu hiệu năng & Tài nguyên
+- Quét quota song song theo batch, nạp snapshot cache để hiển thị tức thì khi mở app.
+- Tự động thu hồi RAM Working Set định kỳ và hiển thị chỉ số **RAM (Private Working Set) / CPU** chuẩn Task Manager ngay trên thanh tiêu đề.
+
+---
+
+## 🚀 Cài đặt & Khởi chạy nhanh
+
+### Yêu cầu hệ thống
+| Thành phần | Yêu cầu |
+| :--- | :--- |
+| **Hệ điều hành** | Windows 10 / 11 |
+| **Python** | Python **3.10+** (có sẵn `python` / `pythonw`, không cần `pip install`) |
+| **Trình duyệt / Runtime** | WebView2 Runtime (khuyến nghị) hoặc Microsoft Edge / Google Chrome |
+| **CLI** | `agy` CLI *(có thể tự cài đặt tự động ngay trong app)* |
+
+### Các bước sử dụng
+- **Cách 1 — Bộ cài đặt Windows (Khuyên dùng cho người dùng mới):**
+  1. Tải `AgyQuota-Setup-v<version>-win.exe` tại [**GitHub Releases**](https://github.com/nguyenduydan/AgyQuotaManager/releases/latest) và chạy để cài đặt (không cần quyền Admin).
+  2. Bấm phím `Win`, gõ **`Agy Quota`** để mở app bất kỳ lúc nào.
+- **Cách 2 — Bản Portable (`.zip`):**
+  1. Tải `AgyQuota-v<version>-win.zip`, giải nén vào một thư mục bất kỳ và nhấp đúp **`AgyQuota.exe`** *(hoặc chạy `python app/agyquota.py`)*.
+  2. App tự động tạo shortcut **`Agy Quota`** trong Start Menu để bạn tìm nhanh qua Windows Search.
+
+---
+
+## ⌨️ Tham số dòng lệnh
+
+```bash
+AgyQuota.exe [tuỳ-chọn]
+# hoặc
+python app/agyquota.py [tuỳ-chọn]
+```
+
+| Tham số | Mô tả |
+| :--- | :--- |
+| `--no-window` | Chạy ngầm dưới System Tray, không mở cửa sổ giao diện ngay khi khởi động. |
+| `--no-tray` | Không tạo biểu tượng System Tray (tiến trình tự thoát sau 45s khi đóng cửa sổ). |
+
+---
+
+## 🗂️ Cấu trúc dự án
+
+```text
+AgyQuotaManager/
+├── AgyQuota.exe             # Launcher Windows chính (biên dịch từ scripts/launcher.cs)
+├── app/
+│   ├── agyquota.py          # Điểm khởi chạy & composition root (AgyQuotaApp)
+│   ├── core/                # Các module nghiệp vụ tách biệt (OOP)
+│   │   ├── agy_cli.py       # Tích hợp agy CLI, ẩn console, đăng nhập & cài đặt CLI
+│   │   ├── config.py        # Cấu hình ứng dụng, SettingsStore & ErrorLogger
+│   │   ├── desktop.py       # WindowManager, TrayManager & SystemMetrics
+│   │   ├── quota.py         # QuotaService (quét batch, cache, cảnh báo ngưỡng)
+│   │   ├── server.py        # HTTP server nội bộ (127.0.0.1) phục vụ UI & API
+│   │   ├── storage.py       # LogScanner & UsageDatabase (SQLite)
+│   │   └── updater.py       # UpdateService (kiểm tra & tự động cập nhật)
+│   ├── web/                 # Giao diện người dùng (HTML/CSS/JS thuần)
+│   └── webview2/            # Thư viện nhúng Microsoft Edge WebView2
+├── scripts/
+│   ├── launcher.cs          # Mã nguồn launcher C#
+│   ├── installer.iss        # Script Inno Setup tạo AgyQuota-Setup.exe
+│   ├── build_release.py     # Đóng gói bản zip & installer vào dist/
+│   └── bump_version.py      # Tự động tăng SemVer & cập nhật CHANGELOG.md
+├── tests/                   # Bộ kiểm thử đơn vị (unittest)
+├── CHANGELOG.md             # Lịch sử thay đổi theo từng phiên bản
+└── AGENTS.md                # Quy tắc Conventional Commits & quy trình phát hành
+```
+
+---
+
+## 🛠️ Kiểm thử, Đóng gói & Phát hành
+
+### Chạy kiểm thử
+```bash
+python -m unittest discover -s tests
+```
+
+### Đóng gói bản Release cục bộ
 ```bash
 python scripts/build_release.py
 ```
-File phát hành sạch (không chứa thư mục `data/` cá nhân) sẽ được tạo tại `dist/AgyQuota-v<version>-win.zip`.
+Gói zip sạch (đã loại bỏ thư mục `data/` cá nhân) sẽ được xuất ra tại `dist/AgyQuota-v<version>-win.zip`.
 
-Phát hành bản mới thủ công tại GitHub **Actions → Release → Run workflow** (hoặc `python scripts/bump_version.py auto --push`) — xem quy tắc commit tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md).
+### Quy trình phát hành phiên bản mới
+- Dự án tuân thủ **Conventional Commits** (chi tiết xem tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md)).
+- Chạy phát hành tự động qua GitHub **Actions → Release → Run workflow**, hoặc chạy trực tiếp từ local:
+  ```bash
+  python scripts/bump_version.py auto --push
+  ```
 
-## Bảo mật dữ liệu
+---
 
-Toàn bộ dữ liệu (SQLite cache, cài đặt, token phiên CLI của từng tài khoản, log lỗi) được lưu cục bộ trong thư mục `data/` và chỉ giao tiếp qua `127.0.0.1`.
+## 🔒 Bảo mật & Quyền riêng tư
+
+- **100% Local-First:** Toàn bộ dữ liệu cá nhân (SQLite cache, cài đặt `settings.json`, token phiên CLI theo từng profile trong `data/profiles/`, log hoạt động trong `log/`) đều được lưu trữ cục bộ trên máy bạn.
+- **Giao tiếp nội bộ:** Máy chủ HTTP của giao diện chỉ lắng nghe trên địa chỉ loopback `127.0.0.1`, không gửi dữ liệu sử dụng ra máy chủ trung gian nào.
