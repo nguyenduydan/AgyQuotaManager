@@ -1,4 +1,5 @@
 """Dong goi ban release sach (khong kem thu muc data/ ca nhan)."""
+import hashlib
 import io
 import os
 import subprocess
@@ -161,6 +162,27 @@ def build_installer(out_dir=None, required=False):
     return setup_path
 
 
+def write_checksums(paths, out_dir=None):
+    out_dir = out_dir or os.path.join(BASE, "dist")
+    os.makedirs(out_dir, exist_ok=True)
+    lines = []
+    for p in paths:
+        if not p or not os.path.exists(p):
+            continue
+        h = hashlib.sha256()
+        with open(p, "rb") as f:
+            while True:
+                chunk = f.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+        lines.append(f"{h.hexdigest()}  {os.path.basename(p)}\n")
+    sums_path = os.path.join(out_dir, "SHA256SUMS.txt")
+    with open(sums_path, "w", encoding="utf-8") as f:
+        f.writelines(lines)
+    return sums_path
+
+
 if __name__ == "__main__":
     require_installer = "--installer" in sys.argv[1:]
     e = build_exe()
@@ -172,3 +194,5 @@ if __name__ == "__main__":
         print(f"Created {s} ({os.path.getsize(s)} bytes)")
     else:
         print("Skipped installer (Inno Setup 6 ISCC.exe not found)")
+    c = write_checksums([p, s])
+    print(f"Created {c}")

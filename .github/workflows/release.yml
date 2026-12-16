@@ -73,14 +73,14 @@ jobs:
           $tag = "${{ steps.ver.outputs.tag }}"
           $zipPath = "dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
           $setupPath = "dist/AgyQuota-Setup-v${{ steps.ver.outputs.version }}-win.exe"
+          $sumsPath = "dist/SHA256SUMS.txt"
           $notesPath = "dist/RELEASE_NOTES.md"
           gh release view $tag *> $null
           if ($LASTEXITCODE -eq 0) {
-            gh release delete-asset $tag SHA256SUMS.txt --yes *> $null
             gh release edit $tag --title "Agy Quota $tag" --notes-file $notesPath
-            gh release upload $tag $zipPath $setupPath --clobber
+            gh release upload $tag $zipPath $setupPath $sumsPath --clobber
           } else {
-            gh release create $tag $zipPath $setupPath --title "Agy Quota $tag" --notes-file $notesPath
+            gh release create $tag $zipPath $setupPath $sumsPath --title "Agy Quota $tag" --notes-file $notesPath
           }
 
       - name: Notify live update channel

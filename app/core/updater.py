@@ -1,4 +1,5 @@
 """Kiểm tra, tải và áp dụng bản cập nhật từ GitHub Releases."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,6 +50,32 @@ def is_newer_version(latest: Any, current: str) -> bool:
     return ver_tuple(latest) > ver_tuple(current)
 
 
+UPDATE_MAX_UNCOMPRESSED_BYTES = 256 * 1024 * 1024
+SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _parse_sha256(raw: Any) -> str:
+    """Trích xuất mã SHA-256 (64 ký tự hex) từ chuỗi 'sha256:...' hoặc hex thuần."""
+    s = str(raw or "").strip().lower()
+    if s.startswith("sha256:"):
+        s = s[7:].strip()
+    return s if SHA256_RE.match(s) else ""
+
+
+def _parse_sha256sums(text: str, filename: str) -> str:
+    """Tìm mã SHA-256 của filename trong nội dung file SHA256SUMS.txt."""
+    target = os.path.basename(filename).lower()
+    for line in (text or "").splitlines():
+        parts = line.strip().split(None, 1)
+        if len(parts) != 2:
+            continue
+        digest = _parse_sha256(parts[0])
+        name = parts[1].lstrip("*").strip()
+        if digest and os.path.basename(name).lower() == target:
+            return digest
+    return ""
+
+
 def is_trusted_update_url(url: Any) -> bool:
     """Chỉ cho phép URL HTTPS thuộc github.com hoặc *.githubusercontent.com."""
     try:
@@ -60,13 +87,19 @@ def is_trusted_update_url(url: Any) -> bool:
 
 
 def extract_update_zip(zip_path: str, staging_dir: str) -> None:
-    """Giải nén gói cập nhật an toàn (chống zip-slip, bỏ qua data/ và log/)."""
+    """Giải nén gói cập nhật an toàn (chống zip-slip, symlink, zip-bomb, bỏ qua data/ và log/)."""
     abs_stage = os.path.abspath(staging_dir)
     os.makedirs(abs_stage, exist_ok=True)
+    total_uncompressed = 0
     with zipfile.ZipFile(zip_path, "r") as zf:
         for info in zf.infolist():
             if info.is_dir():
                 continue
+            if ((info.external_attr >> 16) & 0o170000) == 0o120000:
+                raise ValueError("Gói cập nhật không hợp lệ (chứa symlink)")
+            total_uncompressed += max(0, int(info.file_size))
+            if total_uncompressed > UPDATE_MAX_UNCOMPRESSED_BYTES:
+                raise ValueError("Gói cập nhật vượt quá kích thước giải nén cho phép")
             norm = info.filename.replace("\\", "/").lstrip("/")
             if not norm or norm.endswith("/"):
                 continue
@@ -79,8 +112,16 @@ def extract_update_zip(zip_path: str, staging_dir: str) -> None:
             if not (dst == abs_stage or dst.startswith(abs_stage + os.sep)):
                 raise ValueError("Gói cập nhật không hợp lệ")
             os.makedirs(os.path.dirname(dst), exist_ok=True)
+            copied = 0
             with zf.open(info, "r") as src, open(dst, "wb") as out:
-                shutil.copyfileobj(src, out)
+                while True:
+                    buf = src.read(65536)
+                    if not buf:
+                        break
+                    copied += len(buf)
+                    if total_uncompressed - max(0, int(info.file_size)) + copied > UPDATE_MAX_UNCOMPRESSED_BYTES:
+                        raise ValueError("Gói cập nhật vượt quá kích thước giải nén cho phép")
+                    out.write(buf)
     if not os.path.isfile(os.path.join(abs_stage, "app", "agyquota.py")):
         raise ValueError("Gói cập nhật thiếu app/agyquota.py")
 
@@ -137,6 +178,8 @@ class UpdateService:
             "url": UPDATE_RELEASES_URL,
             "asset_url": "",
             "asset_name": "",
+            "asset_sha256": "",
+            "checksum_url": "",
             "notes": "",
             "checked": 0.0,
             "error": None,
@@ -148,6 +191,8 @@ class UpdateService:
             res = dict(self.state)
             res["can_apply"] = bool(res.get("asset_url"))
             res.pop("asset_url", None)
+            res.pop("asset_sha256", None)
+            res.pop("checksum_url", None)
             return res
 
     def load_pending_error(self) -> Optional[str]:
@@ -203,6 +248,8 @@ class UpdateService:
             notes = str(data.get("body") or "").strip()[:1500]
             asset_url = ""
             asset_name = ""
+            asset_sha256 = ""
+            checksum_url = ""
             assets = data.get("assets") or []
             zips = [a for a in assets if isinstance(a, dict) and str(a.get("name") or "").lower().endswith(".zip")]
             win_zips = [a for a in zips if "win" in str(a.get("name") or "").lower()]
@@ -210,6 +257,13 @@ class UpdateService:
             if chosen and is_trusted_update_url(chosen.get("browser_download_url")):
                 asset_url = str(chosen["browser_download_url"])
                 asset_name = str(chosen.get("name") or "")
+                asset_sha256 = _parse_sha256(chosen.get("digest"))
+            for a in assets:
+                if isinstance(a, dict) and str(a.get("name") or "").upper() == "SHA256SUMS.TXT":
+                    u = a.get("browser_download_url")
+                    if is_trusted_update_url(u):
+                        checksum_url = str(u)
+                    break
 
             with self._lock:
                 now = time.time()
@@ -221,6 +275,8 @@ class UpdateService:
                         url=html_url,
                         asset_url=asset_url,
                         asset_name=asset_name,
+                        asset_sha256=asset_sha256,
+                        checksum_url=checksum_url,
                         notes=notes,
                         checked=now,
                         error=prev_error,
@@ -238,6 +294,8 @@ class UpdateService:
                         url=html_url,
                         asset_url="",
                         asset_name="",
+                        asset_sha256="",
+                        checksum_url="",
                         notes="",
                         checked=now,
                         error=None,
@@ -366,15 +424,28 @@ subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, c
         try:
             with self._lock:
                 asset_url = self.state.get("asset_url", "")
+                asset_name = self.state.get("asset_name", "")
+                expected_sha256 = self.state.get("asset_sha256", "")
+                checksum_url = self.state.get("checksum_url", "")
                 target_ver = self.state.get("latest") or ""
             if not is_trusted_update_url(asset_url):
                 raise ValueError("Nguồn tải bản cập nhật không hợp lệ")
+            if not expected_sha256 and checksum_url and is_trusted_update_url(checksum_url) and asset_name:
+                cs_req = urllib.request.Request(checksum_url, headers={"User-Agent": f"AgyQuota/{self.config.app_version}"})
+                with urllib.request.urlopen(cs_req, timeout=15) as cr:
+                    if hasattr(cr, "geturl") and not is_trusted_update_url(cr.geturl()):
+                        raise ValueError("Chuyển hướng tải SHA256SUMS.txt không hợp lệ")
+                    cs_text = cr.read(65536).decode("utf-8", errors="replace")
+                expected_sha256 = _parse_sha256sums(cs_text, asset_name)
             tmp_dir = tempfile.mkdtemp(prefix="agyquota-upd-")
             zip_path = os.path.join(tmp_dir, "update.zip")
             stage_dir = os.path.join(tmp_dir, "stage")
             req = urllib.request.Request(asset_url, headers={"User-Agent": f"AgyQuota/{self.config.app_version}"})
             total = 0
+            h = hashlib.sha256()
             with urllib.request.urlopen(req, timeout=60) as r, open(zip_path, "wb") as out:
+                if hasattr(r, "geturl") and not is_trusted_update_url(r.geturl()):
+                    raise ValueError("Chuyển hướng tải bản cập nhật không hợp lệ")
                 while True:
                     chunk = r.read(65536)
                     if not chunk:
@@ -382,7 +453,10 @@ subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, c
                     total += len(chunk)
                     if total > UPDATE_MAX_BYTES:
                         raise ValueError("Gói cập nhật vượt quá kích thước cho phép")
+                    h.update(chunk)
                     out.write(chunk)
+            if expected_sha256 and h.hexdigest().lower() != expected_sha256:
+                raise ValueError("Mã kiểm tra SHA-256 không khớp — gói cập nhật có thể đã bị thay đổi")
             extract_update_zip(zip_path, stage_dir)
             with self._lock:
                 self.state["state"] = "applying"

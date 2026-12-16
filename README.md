@@ -138,3 +138,4 @@ Gói zip sạch (đã loại bỏ thư mục `data/` cá nhân) sẽ được xu
 
 - **100% Local-First:** Toàn bộ dữ liệu cá nhân (SQLite cache, cài đặt `settings.json`, token phiên CLI theo từng profile trong `data/profiles/`, log hoạt động trong `log/`) đều được lưu trữ cục bộ trên máy bạn.
 - **Giao tiếp nội bộ:** Máy chủ HTTP của giao diện chỉ lắng nghe trên địa chỉ loopback `127.0.0.1`, không gửi dữ liệu sử dụng ra máy chủ trung gian nào.
+- **Toàn vẹn gói tải về:** Mọi bản phát hành đều đi kèm `SHA256SUMS.txt`. Trình tự cập nhật chỉ tải qua HTTPS từ `github.com` / `*.githubusercontent.com` (kiểm tra cả URL sau chuyển hướng), đối chiếu mã **SHA-256**, giới hạn kích thước và chống Zip-Slip / Zip-Bomb / symlink trước khi giải nén.

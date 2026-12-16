@@ -701,6 +701,72 @@ class TestUpdateMechanism(unittest.TestCase):
         with self.assertRaises(ValueError):
             extract_update_zip(bad_zip, os.path.join(self.tmp, "bad_stage"))
 
+        sym_zip = os.path.join(self.tmp, "sym.zip")
+        with zipfile.ZipFile(sym_zip, "w") as zf:
+            zi = zipfile.ZipInfo("app/agyquota.py")
+            zi.external_attr = (0o120777 << 16)
+            zf.writestr(zi, "/etc/passwd")
+        with self.assertRaises(ValueError):
+            extract_update_zip(sym_zip, os.path.join(self.tmp, "sym_stage"))
+
+    def test_update_rejects_sha256_mismatch_and_untrusted_redirect(self):
+        import io
+        good_zip = os.path.join(self.tmp, "upd.zip")
+        with zipfile.ZipFile(good_zip, "w") as zf:
+            zf.writestr("app/agyquota.py", "# new")
+        with open(good_zip, "rb") as f:
+            payload = f.read()
+
+        class FakeResp(io.BytesIO):
+            def __init__(self, data, url):
+                super().__init__(data)
+                self._url = url
+            def geturl(self):
+                return self._url
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        # 1) Redirect sang host lạ phải bị chặn
+        self.updater.state.update({
+            "state": "downloading",
+            "latest": "9.9.9",
+            "asset_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/upd.zip",
+            "asset_name": "upd.zip",
+            "asset_sha256": "",
+            "checksum_url": "",
+        })
+        with mock.patch("urllib.request.urlopen", return_value=FakeResp(payload, "https://evil.example.com/upd.zip")):
+            self.updater._run()
+        self.assertEqual(self.updater.get_status()["state"], "error")
+        self.assertIn("Chuyển hướng", self.updater.get_status()["error"])
+
+        # 2) Sai SHA-256 phải bị chặn
+        self.updater.state.update({
+            "state": "downloading",
+            "latest": "9.9.9",
+            "asset_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/upd.zip",
+            "asset_name": "upd.zip",
+            "asset_sha256": "0" * 64,
+            "checksum_url": "",
+            "error": None,
+        })
+        with mock.patch("urllib.request.urlopen", return_value=FakeResp(payload, "https://objects.githubusercontent.com/upd.zip")):
+            self.updater._run()
+        self.assertEqual(self.updater.get_status()["state"], "error")
+        self.assertIn("SHA-256", self.updater.get_status()["error"])
+
+    def test_write_checksums(self):
+        sample = os.path.join(self.tmp, "AgyQuota-test.zip")
+        with open(sample, "wb") as f:
+            f.write(b"hello-agy")
+        sums = build_release.write_checksums([sample, None], out_dir=self.tmp)
+        self.assertTrue(os.path.exists(sums))
+        with open(sums, encoding="utf-8") as f:
+            content = f.read().strip()
+        self.assertRegex(content, r"^[0-9a-f]{64}  AgyQuota-test\.zip$")
+
     def test_load_pending_update_error(self):
         os.makedirs(self.cfg.data_dir, exist_ok=True)
         err_path = os.path.join(self.cfg.data_dir, "update_error.json")
