@@ -100,9 +100,11 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:10p
 .acc .name{font-weight:650;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:32px}
 .acc .mail{font-size:12px;color:var(--muted);margin-top:-6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .chips{display:flex;gap:6px;flex-wrap:wrap}
+.acc.is-cur{border-color:rgba(34,197,94,.42)}
 .chip{font-size:11px;font-weight:600;padding:2px 8px;border-radius:20px;background:var(--track);color:var(--muted);white-space:nowrap}
 .chip.ok{background:rgba(34,197,94,.14);color:var(--ok)}.chip.warn{background:rgba(245,158,11,.14);color:var(--warn)}
 .chip.bad{background:rgba(239,68,68,.14);color:var(--bad)}.chip.now{background:rgba(56,189,248,.14);color:var(--accent)}
+.chip .cdot{display:inline-block;width:6px;height:6px;border-radius:50%;background:currentColor;margin-right:5px;vertical-align:1px}
 .kvs{margin-top:auto;display:flex;flex-direction:column;gap:5px;padding-top:2px}
 .kv{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}.kv b{color:var(--text);font-weight:600;white-space:nowrap}
 .gear{position:absolute;top:10px;right:10px;border:0;background:none;cursor:pointer;color:var(--muted);width:30px;height:30px;border-radius:8px;display:grid;place-items:center;transition:background .15s,color .15s,transform .3s var(--ease)}
@@ -677,6 +679,10 @@ const pctColor=r=>r==null?'var(--muted)':r>40?'var(--ok)':r>15?'var(--warn)':'va
 const until=t=>`<span data-until="${t}">${dur(t-Date.now()/1000)}</span>`;
 const gname=n=>n.replace(/\s*models?$/i,'').replace(/ and /i,' & ');
 const WIN={'5h':'5 giờ',weekly:'Tuần'};
+function curChip(a){
+  if(!a.current||!a.current.length)return '';
+  return '<span class="chip ok"><span class="cdot"></span>Đang sử dụng</span>';
+}
 function qstate(a){ // bể nước = bucket thấp nhất của nhóm đầu tiên (Gemini) theo quota thật, fallback sang ước lượng 5h
   const g=a.quota&&a.quota.groups&&a.quota.groups[0];
   if(g){const bs=g.buckets.filter(b=>b.remaining!=null),low=bs.reduce((m,b)=>!m||b.remaining<m.remaining?b:m,null);
@@ -784,7 +790,7 @@ async function setView(v,save){
 }
 function bodyHTML(a){
   const t=a.today,k=a.email,cols=S.view,one=cols==='1';
-  const q=qstate(a),ch=a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>';
+  const q=qstate(a),ch=[curChip(a),a.email?q.chip:'<span class="chip">Không gán được tài khoản</span>'].filter(Boolean).join('');
   const proc=t.input+t.output+t.cache_read+t.cache_write,cacheTot=t.cache_read+t.cache_write;
   const hit=t.cache_read/Math.max(1,t.input+t.cache_read+t.cache_write)*100;
   if(one){
@@ -844,9 +850,9 @@ function renderListTable(L){
     const gGem=gs.find(g=>/gemini/i.test(g.name||''))||gs[0]||null;
     const gOther=gs.find(g=>g!==gGem)||null;
     const t=a.today,proc=t.input+t.output+t.cache_read+t.cache_write;
-    const q=qstate(a),chip=q.remain===0?'<span class="chip bad" style="margin-left:6px">Hết quota</span>':'';
+    const q=qstate(a),cur=curChip(a),chip=q.remain===0?'<span class="chip bad" style="margin-left:6px">Hết quota</span>':'';
     return `<tr data-email="${esc(a.email)}">
-      <td><div class="list-name">${esc(nameOf(a))}${chip}</div>${a.email&&a.alias?`<div class="list-mail">${esc(a.email)}</div>`:''}</td>
+      <td><div class="list-name">${esc(nameOf(a))}${cur?`<span style="margin-left:6px">${cur}</span>`:''}${chip}</div>${a.email&&a.alias?`<div class="list-mail">${esc(a.email)}</div>`:''}</td>
       <td>${listGroupCell(gGem,a,true)}</td>
       <td>${listGroupCell(gOther,a,false)}</td>
       <td class="r">${full(t.requests)} lượt · <b>${fmt(proc)}</b></td>
@@ -877,8 +883,9 @@ function renderList(animate=true){
     const q=qstate(a),low=!!a.exhausted_until||(q.remain!=null&&q.remain<=15);
     return S.filter==='low'?low:!low;
   });
-  if(S.sort==='quota')L=[...L].sort((a,b)=>(sortRemain(b)-sortRemain(a))||((b.last_active||0)-(a.last_active||0)));
-  else if(S.sort==='recent')L=[...L].sort((a,b)=>(b.last_active||0)-(a.last_active||0));
+  const curRank=a=>(a.current&&a.current.length)?1:0;
+  if(S.sort==='quota')L=[...L].sort((a,b)=>(curRank(b)-curRank(a))||(sortRemain(b)-sortRemain(a))||((b.last_active||0)-(a.last_active||0)));
+  else L=[...L].sort((a,b)=>(curRank(b)-curRank(a))||((b.last_active||0)-(a.last_active||0)));
   const real=all.filter(a=>a.email),ex=real.filter(a=>qstate(a).remain===0).length,tr=all.reduce((s,a)=>s+a.today.requests,0);
   const parts=[`<span class="sum-item"><b>${real.length}</b> tài khoản</span>`];
   if(ex)parts.push(`<span class="sum-item"><b style="color:var(--bad)">${ex}</b> hết quota</span>`);
@@ -899,6 +906,7 @@ function renderList(animate=true){
       el.addEventListener('animationend',ev=>{if(ev.target===el)el.classList.remove('enter')});
       c={el,html:''};cards.set(a.email,c);
     }
+    c.el.classList.toggle('is-cur',!!(a.current&&a.current.length));
     const h=bodyHTML(a);
     if(h!==c.html){c.html=h;const b=c.el.querySelector('.body');b.innerHTML=h;if(animate)counts(b)}
     if(box.children[i]!==c.el)box.insertBefore(c.el,box.children[i]||null);
@@ -956,9 +964,9 @@ async function loadDetail(anim){
   S.key=key;S.detail=d;S.logs=l;renderDetail(anim);
 }
 function renderHead(){
-  const a=acc(),qs=qstate(a);
+  const a=acc(),qs=qstate(a),cur=curChip(a);
   $('#dName').textContent=nameOf(a);
-  $('#dMail').innerHTML=esc(a.email||'Các lượt gọi chưa gán được tài khoản')+(a.email&&qs.chip?' '+qs.chip:'');
+  $('#dMail').innerHTML=esc(a.email||'Các lượt gọi chưa gán được tài khoản')+(cur?' '+cur:'')+(a.email&&qs.chip?' '+qs.chip:'');
   $('#dEdit').hidden=!a.email;
   if(S.detail)renderQuota();
 }
