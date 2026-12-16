@@ -250,7 +250,7 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertTrue(os.path.exists(iss))
         with open(iss, encoding="utf-8") as f:
             txt = f.read()
-        self.assertIn("AgyQuota-Setup-v{#AppVersion}-win", txt)
+        self.assertIn("OutputBaseFilename=AgyQuota-Setup", txt)
         self.assertIn(r"{autoprograms}\Agy Quota", txt)
         with mock.patch.object(build_release, "_find_iscc", return_value=None):
             self.assertIsNone(build_release.build_installer(self.tmp, required=False))

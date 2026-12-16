@@ -63,7 +63,7 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
           REPO: ${{ github.repository }}
         run: |
-          python -c "import os, re; ver, tag, repo = os.environ['VER'], os.environ['TAG'], os.environ['REPO']; z = f'AgyQuota-v{ver}-win.zip'; s = f'AgyQuota-Setup-v{ver}-win.exe'; z_url = f'https://github.com/{repo}/releases/download/{tag}/{z}'; s_url = f'https://github.com/{repo}/releases/download/{tag}/{s}'; q = chr(96); hdr = f'> **Tải về cho Windows:**\n> - **Bộ cài đặt (khuyên dùng):** [{s}]({s_url})\n> - **Bản Portable (.zip):** [{z}]({z_url}) — giải nén và nhấp đúp **{q}AgyQuota.exe{q}** *(bỏ qua mục Source code)*'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[?{re.escape(ver)}\]?(?:\([^\n]*\))?[^\n]*\n(.*?)(?=^## |\Z)', txt, re.M | re.S); body = m.group(1).strip() if m else ''; notes = f'{hdr}\n\n{body}\n' if body else f'{hdr}\n'; os.makedirs('dist', exist_ok=True); open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes)"
+          python -c "import os, re; ver, tag, repo = os.environ['VER'], os.environ['TAG'], os.environ['REPO']; z = f'AgyQuota-v{ver}-win.zip'; s = 'AgyQuota-Setup.exe'; z_url = f'https://github.com/{repo}/releases/download/{tag}/{z}'; s_url = f'https://github.com/{repo}/releases/download/{tag}/{s}'; q = chr(96); hdr = f'> **Tải về cho Windows:**\n> - **Bộ cài đặt (khuyên dùng):** [{s}]({s_url})\n> - **Bản Portable (.zip):** [{z}]({z_url}) — giải nén và nhấp đúp **{q}AgyQuota.exe{q}** *(bỏ qua mục Source code)*'; txt = open('CHANGELOG.md', encoding='utf-8').read() if os.path.exists('CHANGELOG.md') else ''; m = re.search(rf'^## \[?{re.escape(ver)}\]?(?:\([^\n]*\))?[^\n]*\n(.*?)(?=^## |\Z)', txt, re.M | re.S); body = m.group(1).strip() if m else ''; notes = f'{hdr}\n\n{body}\n' if body else f'{hdr}\n'; os.makedirs('dist', exist_ok=True); open('dist/RELEASE_NOTES.md', 'w', encoding='utf-8').write(notes)"
 
       - name: Publish GitHub Release
         shell: pwsh
@@ -72,7 +72,7 @@ jobs:
         run: |
           $tag = "${{ steps.ver.outputs.tag }}"
           $zipPath = "dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip"
-          $setupPath = "dist/AgyQuota-Setup-v${{ steps.ver.outputs.version }}-win.exe"
+          $setupPath = "dist/AgyQuota-Setup.exe"
           $sumsPath = "dist/SHA256SUMS.txt"
           $notesPath = "dist/RELEASE_NOTES.md"
           gh release view $tag *> $null

@@ -156,7 +156,7 @@ def build_installer(out_dir=None, required=False):
     )
     if r.returncode != 0:
         raise RuntimeError((r.stdout + r.stderr).strip() or "Bien dich AgyQuota-Setup.exe that bai")
-    setup_path = os.path.join(out_dir, f"AgyQuota-Setup-v{APP_VERSION}-win.exe")
+    setup_path = os.path.join(out_dir, "AgyQuota-Setup.exe")
     if not os.path.exists(setup_path):
         raise FileNotFoundError(f"Khong thay file installer: {setup_path}")
     return setup_path

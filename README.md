@@ -60,7 +60,7 @@
 
 ### Các bước sử dụng
 - **Cách 1 — Bộ cài đặt Windows (Khuyên dùng cho người dùng mới):**
-  1. Tải `AgyQuota-Setup-v<version>-win.exe` tại [**GitHub Releases**](https://github.com/nguyenduydan/AgyQuotaManager/releases/latest) và chạy để cài đặt (không cần quyền Admin).
+  1. Tải `AgyQuota-Setup.exe` tại [**GitHub Releases**](https://github.com/nguyenduydan/AgyQuotaManager/releases/latest) và chạy để cài đặt (không cần quyền Admin).
   2. Bấm phím `Win`, gõ **`Agy Quota`** để mở app bất kỳ lúc nào.
 - **Cách 2 — Bản Portable (`.zip`):**
   1. Tải `AgyQuota-v<version>-win.zip`, giải nén vào một thư mục bất kỳ và nhấp đúp **`AgyQuota.exe`** *(hoặc chạy `python app/agyquota.py`)*.
