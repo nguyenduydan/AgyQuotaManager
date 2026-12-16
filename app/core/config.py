@@ -17,7 +17,7 @@ SOURCE_LABEL = {"antigravity": "IDE", "antigravity-cli": "CLI"}
 DEFAULT_ACCOUNT = {"alias": "", "hidden": False}
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 WARN_CHOICES = (0, 10, 15, 20)
-UI_VIEWS = ("1", "2", "4", "6", "list")
+UI_VIEWS = ("1", "2", "4", "6", "list", "tank")
 UI_VIEW_DEFAULT = "4"
 LEGACY_UI_VIEWS = {"focus": "1", "classic": "4", "10": "list"}
 REFRESH_CHOICES = (0, 1, 2, 5, 10, 15, 30, 60)
@@ -31,6 +31,9 @@ UPDATE_REPO = "nguyenduydan/AgyQuotaManager"
 UPDATE_API = f"https://api.github.com/repos/{UPDATE_REPO}/releases/latest"
 UPDATE_RELEASES_URL = f"https://github.com/{UPDATE_REPO}/releases"
 UPDATE_CHECK_INTERVAL = 6 * 3600
+UPDATE_PUSH_TOPIC = "agyquota-nguyenduydan-releases-7b4f9c2a"
+UPDATE_SSE_URL = f"https://ntfy.sh/{UPDATE_PUSH_TOPIC}/sse"
+UPDATE_SSE_COOLDOWN = 60
 UPDATE_MAX_BYTES = 64 * 1024 * 1024
 
 

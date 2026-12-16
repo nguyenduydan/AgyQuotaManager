@@ -81,3 +81,16 @@ jobs:
           } else {
             gh release create $tag $zipPath --title "Agy Quota $tag" --notes-file $notesPath
           }
+
+      - name: Notify live update channel
+        if: success()
+        shell: pwsh
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          $topic = (python -c "import sys; sys.path.insert(0, 'app'); from core.config import UPDATE_PUSH_TOPIC; print(UPDATE_PUSH_TOPIC)").Trim()
+          try {
+            Invoke-RestMethod -Method Post -Uri "https://ntfy.sh/$topic" -Body $env:TAG -TimeoutSec 10 | Out-Null
+          } catch {
+            Write-Warning "Khong gui duoc thong bao ntfy: $_"
+          }

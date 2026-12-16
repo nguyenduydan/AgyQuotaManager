@@ -20,7 +20,7 @@ def hidden_startupinfo() -> Optional[Any]:
     if sys.platform != "win32":
         return None
     si = subprocess.STARTUPINFO()
-    si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1)
+    si.dwFlags |= getattr(subprocess, "STARTF_USESHOWWINDOW", 1) | 0x00000080  # STARTF_FORCEOFFFEEDBACK
     si.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
     return si
 
@@ -98,6 +98,28 @@ if sys.platform == "win32":
         _w.LPCWSTR, _w.LPWSTR, _w.LPVOID, _w.LPVOID, _w.BOOL, _w.DWORD,
         _w.LPVOID, _w.LPCWSTR, ctypes.POINTER(_SI), ctypes.POINTER(_PI),
     ]
+    class _IO_COUNTERS(ctypes.Structure):
+        _fields_ = [
+            ("ReadOperationCount", ctypes.c_uint64), ("WriteOperationCount", ctypes.c_uint64),
+            ("OtherOperationCount", ctypes.c_uint64), ("ReadTransferCount", ctypes.c_uint64),
+            ("WriteTransferCount", ctypes.c_uint64), ("OtherTransferCount", ctypes.c_uint64),
+        ]
+
+    class _JOB_BASIC(ctypes.Structure):
+        _fields_ = [
+            ("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", _w.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", _w.DWORD),
+            ("Affinity", ctypes.c_size_t), ("PriorityClass", _w.DWORD), ("SchedulingClass", _w.DWORD),
+        ]
+
+    class _JOB_EXT(ctypes.Structure):
+        _fields_ = [
+            ("BasicLimitInformation", _JOB_BASIC), ("IoInfo", _IO_COUNTERS),
+            ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t),
+        ]
+
     _k32.CreateProcessW.restype = _w.BOOL
     _k32.WaitForSingleObject.argtypes = [_w.HANDLE, _w.DWORD]
     _k32.WaitForSingleObject.restype = _w.DWORD
@@ -107,6 +129,29 @@ if sys.platform == "win32":
     _k32.GetExitCodeProcess.restype = _w.BOOL
     _k32.CloseHandle.argtypes = [_w.HANDLE]
     _k32.CloseHandle.restype = _w.BOOL
+    _k32.CreateJobObjectW.argtypes = [_w.LPVOID, _w.LPCWSTR]
+    _k32.CreateJobObjectW.restype = _w.HANDLE
+    _k32.SetInformationJobObject.argtypes = [_w.HANDLE, ctypes.c_int, _w.LPVOID, _w.DWORD]
+    _k32.SetInformationJobObject.restype = _w.BOOL
+    _k32.AssignProcessToJobObject.argtypes = [_w.HANDLE, _w.HANDLE]
+    _k32.AssignProcessToJobObject.restype = _w.BOOL
+    _k32.ResumeThread.argtypes = [_w.HANDLE]
+    _k32.ResumeThread.restype = _w.DWORD
+
+
+def _create_kill_on_close_job() -> Optional[Any]:
+    """Tạo Win32 Job Object tự động hủy toàn bộ cây tiến trình con khi đóng handle hoặc app thoát."""
+    if sys.platform != "win32":
+        return None
+    h = _k32.CreateJobObjectW(None, None)
+    if not h:
+        return None
+    info = _JOB_EXT()
+    info.BasicLimitInformation.LimitFlags = 0x2000  # JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not _k32.SetInformationJobObject(h, 9, ctypes.byref(info), ctypes.sizeof(info)):
+        _k32.CloseHandle(h)
+        return None
+    return h
 
 
 _CONSOLE_WATCH_EXES = frozenset({"cmd.exe", "powershell.exe", "pwsh.exe", "windowsterminal.exe", "openconsole.exe"})
@@ -240,25 +285,33 @@ class HiddenProcessRunner:
                 si = _SI()
                 si.cb = ctypes.sizeof(si)
                 si.lpDesktop = desk
-                si.dwFlags = 0x00000100 | 0x00000001
+                si.dwFlags = 0x00000100 | 0x00000080 | 0x00000001  # STARTF_USESTDHANDLES | STARTF_FORCEOFFFEEDBACK | STARTF_USESHOWWINDOW
                 si.wShowWindow = 0
                 si.hStdInput = nul_h
                 si.hStdOutput = w_out
                 si.hStdError = w_err
 
                 env_buf = None
-                # CREATE_NEW_CONSOLE trên desktop ẩn + SW_HIDE: tiến trình con (cmd.exe) kế thừa console ẩn này thay vì bật console mới trên desktop chính
-                flags = 0x00000010
+                # CREATE_NEW_CONSOLE | CREATE_SUSPENDED trên desktop ẩn: gán vào Job Object trước khi chạy để tự dọn cả cây tiến trình con
+                flags = 0x00000010 | 0x00000004
                 if env is not None:
                     env_str = "\0".join(f"{k}={v}" for k, v in env.items() if "\0" not in k and "\0" not in v) + "\0\0"
                     env_buf = ctypes.create_unicode_buffer(env_str)
                     flags |= 0x00000400
                 cmdline = ctypes.create_unicode_buffer(subprocess.list2cmdline(cmd))
+                job = _create_kill_on_close_job()
                 ok = bool(_k32.CreateProcessW(
                     None, cmdline, None, None, True, flags, env_buf, cwd, ctypes.byref(si), ctypes.byref(pi)
                 ))
-                if not ok:
+                if ok:
+                    if job:
+                        _k32.AssignProcessToJobObject(job, pi.hProcess)
+                    _k32.ResumeThread(pi.hThread)
+                else:
                     err = ctypes.GetLastError()
+                    if job:
+                        _k32.CloseHandle(job)
+                        job = None
             finally:
                 _k32.CloseHandle(w_out)
                 _k32.CloseHandle(w_err)
@@ -284,47 +337,51 @@ class HiddenProcessRunner:
         t2 = threading.Thread(target=_drain, args=(r_err, err_chunks), daemon=True)
         t1.start()
         t2.start()
-        deadline = None if timeout is None else (time.monotonic() + max(0.0, timeout))
-        cmd_logged = False
-        wait_res = 0x00000102
-        while True:
-            slice_ms = 500 if deadline is None else max(0, min(500, int((deadline - time.monotonic()) * 1000)))
-            wait_res = _k32.WaitForSingleObject(pi.hProcess, slice_ms)
-            if not cmd_logged and self.logger:
-                hits = _inspect_console_children(pi.dwProcessId)
-                if hits:
-                    cmd_logged = True
-                    self.logger.write(
-                        f"Phát hiện tiến trình/cửa sổ console khi chạy {os.path.basename(cmd[0])}: {', '.join(hits)}",
-                        level="WARN",
-                        tag="cmd-watch",
-                    )
-            if wait_res != 0x00000102:
-                break
-            if deadline is not None and time.monotonic() >= deadline:
-                break
-        if wait_res == 0x00000102:
-            _k32.TerminateProcess(pi.hProcess, 1)
+        try:
+            deadline = None if timeout is None else (time.monotonic() + max(0.0, timeout))
+            cmd_logged = False
+            wait_res = 0x00000102
+            while True:
+                slice_ms = 500 if deadline is None else max(0, min(500, int((deadline - time.monotonic()) * 1000)))
+                wait_res = _k32.WaitForSingleObject(pi.hProcess, slice_ms)
+                if not cmd_logged and self.logger:
+                    hits = _inspect_console_children(pi.dwProcessId)
+                    if hits:
+                        cmd_logged = True
+                        self.logger.write(
+                            f"Phát hiện tiến trình/cửa sổ console khi chạy {os.path.basename(cmd[0])}: {', '.join(hits)}",
+                            level="WARN",
+                            tag="cmd-watch",
+                        )
+                if wait_res != 0x00000102:
+                    break
+                if deadline is not None and time.monotonic() >= deadline:
+                    break
+            if wait_res == 0x00000102:
+                _k32.TerminateProcess(pi.hProcess, 1)
+                _k32.CloseHandle(pi.hThread)
+                _k32.CloseHandle(pi.hProcess)
+                t1.join(0.5)
+                t2.join(0.5)
+                raise subprocess.TimeoutExpired(
+                    cmd, timeout or 0,
+                    output=b"".join(out_chunks).decode("utf-8", "replace"),
+                    stderr=b"".join(err_chunks).decode("utf-8", "replace"),
+                )
+            rc = _w.DWORD()
+            _k32.GetExitCodeProcess(pi.hProcess, ctypes.byref(rc))
             _k32.CloseHandle(pi.hThread)
             _k32.CloseHandle(pi.hProcess)
             t1.join(0.5)
             t2.join(0.5)
-            raise subprocess.TimeoutExpired(
-                cmd, timeout or 0,
-                output=b"".join(out_chunks).decode("utf-8", "replace"),
-                stderr=b"".join(err_chunks).decode("utf-8", "replace"),
+            return subprocess.CompletedProcess(
+                cmd, rc.value,
+                b"".join(out_chunks).decode("utf-8", "replace"),
+                b"".join(err_chunks).decode("utf-8", "replace"),
             )
-        rc = _w.DWORD()
-        _k32.GetExitCodeProcess(pi.hProcess, ctypes.byref(rc))
-        _k32.CloseHandle(pi.hThread)
-        _k32.CloseHandle(pi.hProcess)
-        t1.join(0.5)
-        t2.join(0.5)
-        return subprocess.CompletedProcess(
-            cmd, rc.value,
-            b"".join(out_chunks).decode("utf-8", "replace"),
-            b"".join(err_chunks).decode("utf-8", "replace"),
-        )
+        finally:
+            if job:
+                _k32.CloseHandle(job)
 
 
 class AgyClient:

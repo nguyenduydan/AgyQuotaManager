@@ -30,7 +30,10 @@ CREATE TABLE IF NOT EXISTS exhaust(ts INT, email TEXT, reset INT, file TEXT);
 ACCT_EXPR = """COALESCE(
   (SELECT email FROM convacct a WHERE a.conv=gen.conv AND a.ts<=gen.ts ORDER BY a.ts DESC LIMIT 1),
   (SELECT email FROM convacct a WHERE a.conv=gen.conv ORDER BY a.ts LIMIT 1),
-  (SELECT email FROM auth WHERE gen.source='IDE' AND src='ide' AND ts<=gen.ts ORDER BY ts DESC LIMIT 1),
+  (SELECT email FROM auth WHERE gen.source='IDE' AND src='ide' AND ts<=(
+    CASE WHEN (SELECT MAX(g2.ts) FROM gen g2 WHERE g2.conv=gen.conv) - (SELECT MIN(g2.ts) FROM gen g2 WHERE g2.conv=gen.conv) <= 21600
+    THEN (SELECT MAX(g2.ts) FROM gen g2 WHERE g2.conv=gen.conv) ELSE gen.ts END
+  ) ORDER BY ts DESC LIMIT 1),
   (SELECT email FROM auth WHERE src='cli' AND ts<=gen.ts ORDER BY ts DESC LIMIT 1), '')"""
 
 TOTALS_SQL = (
@@ -464,15 +467,18 @@ class LogScanner:
                 self.status.update(scanning=True, done=0, total=len(logs) + len(convs))
 
             ide = self.db.ide_account()
-            last = conn.execute("SELECT email FROM auth WHERE src='ide' ORDER BY ts DESC LIMIT 1").fetchone()
+            last = conn.execute("SELECT email, ts FROM auth WHERE src='ide' ORDER BY ts DESC LIMIT 1").fetchone()
             ide_changed = bool(ide and (not last or last[0] != ide))
+            ide_auth_ts = int(time.time())
+            prev_ide_ts = last[1] if last else 0
             if ide_changed:
                 with conn:
-                    conn.execute("INSERT INTO auth VALUES(?,?,'ide','')", (int(time.time()), ide))
+                    conn.execute("INSERT INTO auth VALUES(?,?,'ide','')", (ide_auth_ts, ide))
 
             n = 0
             li = ci = 0
             first_batch = True
+            startup = not self.status["last_scan"]
             while li < len(logs) or ci < len(convs):
                 bsz = FIRST_SCAN_BATCH if first_batch else NEXT_SCAN_BATCH
                 log_chunk = logs[li:li + bsz]
@@ -497,10 +503,14 @@ class LogScanner:
                     with self._lock:
                         self.status["done"] = n
 
+                new_ide_convs: list[str] = []
                 for mt, sz, p in conv_chunk:
                     try:
-                        rows = parse_conv_file(p, p.split(os.sep)[-3])
+                        src_dir = p.split(os.sep)[-3]
+                        rows = parse_conv_file(p, src_dir)
                         conv = os.path.basename(p)[:-3]
+                        if SOURCE_LABEL.get(src_dir, src_dir) == "IDE":
+                            new_ide_convs.append(conv)
                         with conn:
                             conn.execute("DELETE FROM gen WHERE conv=?", (conv,))
                             conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
@@ -511,6 +521,20 @@ class LogScanner:
                     n += 1
                     with self._lock:
                         self.status["done"] = n
+
+                if first_batch and startup and ide_changed and prev_ide_ts and new_ide_convs:
+                    ph = ",".join("?" * len(new_ide_convs))
+                    min_ts = conn.execute(
+                        f"SELECT MIN(ts) FROM gen WHERE conv IN ({ph}) AND ts>? AND ts>=?",
+                        (*new_ide_convs, prev_ide_ts, ide_auth_ts - 21600),
+                    ).fetchone()[0]
+                    if min_ts and min_ts < ide_auth_ts:
+                        with conn:
+                            conn.execute(
+                                "UPDATE auth SET ts=? WHERE ts=? AND email=? AND src='ide' AND file=''",
+                                (min_ts, ide_auth_ts, ide),
+                            )
+                        ide_auth_ts = min_ts
 
                 full_rebind = bool(log_chunk) or (first_batch and ide_changed)
                 with conn:

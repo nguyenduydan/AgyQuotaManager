@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -10,6 +11,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 from urllib.parse import urlparse
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -23,6 +25,8 @@ from core.config import (
     UPDATE_CHECK_INTERVAL,
     UPDATE_MAX_BYTES,
     UPDATE_RELEASES_URL,
+    UPDATE_SSE_COOLDOWN,
+    UPDATE_SSE_URL,
     pythonw_exe,
 )
 
@@ -124,6 +128,8 @@ class UpdateService:
         self._lock = threading.Lock()
         self.wake_event = threading.Event()
         self._notified_ver: Optional[str] = None
+        self._etag: Optional[str] = None
+        self._last_sse_wake: float = 0.0
         self.state: dict[str, Any] = {
             "state": "idle",
             "latest": None,
@@ -181,11 +187,14 @@ class UpdateService:
         should_auto = False
         notify_ver = None
         try:
-            req = urllib.request.Request(
-                UPDATE_API,
-                headers={"User-Agent": f"AgyQuota/{self.config.app_version}", "Accept": "application/vnd.github+json"},
-            )
+            headers = {"User-Agent": f"AgyQuota/{self.config.app_version}", "Accept": "application/vnd.github+json"}
+            if self._etag and not manual:
+                headers["If-None-Match"] = self._etag
+            req = urllib.request.Request(UPDATE_API, headers=headers)
             with urllib.request.urlopen(req, timeout=10) as r:
+                etag = r.headers.get("ETag") if hasattr(r, "headers") and r.headers else None
+                if etag:
+                    self._etag = etag
                 data = json.loads(r.read().decode("utf-8", errors="replace"))
             tag = str(data.get("tag_name") or "").strip()
             latest = tag.lstrip("vV")
@@ -238,6 +247,10 @@ class UpdateService:
             if should_auto:
                 self.start()
         except Exception as e:
+            if isinstance(e, urllib.error.HTTPError) and e.code == 304:
+                with self._lock:
+                    self.state["checked"] = time.time()
+                return self.get_status()
             self.logger.write(f"check_update: {e}")
             with self._lock:
                 if manual:
@@ -245,10 +258,7 @@ class UpdateService:
                     self.state["error"] = "Không thể kiểm tra cập nhật (kiểm tra kết nối mạng)"
                     self.state["checked"] = time.time()
                 else:
-                    if self.state["error"]:
-                        self.state["state"] = "error"
-                    else:
-                        self.state["state"] = "available" if self.state["available"] else "idle"
+                    self.state["state"] = "error" if self.state["error"] else ("available" if self.state["available"] else "idle")
         return self.get_status()
 
     def spawn_updater_and_exit(
@@ -408,12 +418,53 @@ subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, c
         threading.Thread(target=self._run, daemon=True).start()
         return self.get_status()
 
+    def _handle_sse_payload(self, raw: str) -> bool:
+        """Xác thực tín hiệu SSE từ ntfy.sh; chỉ đánh thức check() khi thấy SemVer mới hợp lệ và qua cooldown."""
+        try:
+            evt = json.loads(raw)
+        except ValueError:
+            return False
+        if not isinstance(evt, dict) or evt.get("event") != "message":
+            return False
+        msg = str(evt.get("message") or "").strip()
+        if not re.fullmatch(r"v?\d+(?:\.\d+)+", msg):
+            return False
+        if not is_newer_version(msg, self.config.app_version):
+            return False
+        now = time.time()
+        if now - self._last_sse_wake < UPDATE_SSE_COOLDOWN:
+            return False
+        self._last_sse_wake = now
+        self.wake_event.set()
+        return True
+
+    def _sse_loop(self) -> None:
+        """Lắng nghe luồng SSE thụ động để phát hiện bản phát hành mới tức thì."""
+        waits = (2, 5, 15, 30, 60)
+        tries = 0
+        while True:
+            try:
+                req = urllib.request.Request(
+                    UPDATE_SSE_URL,
+                    headers={"User-Agent": f"AgyQuota/{self.config.app_version}", "Accept": "text/event-stream"},
+                )
+                with urllib.request.urlopen(req, timeout=90) as r:
+                    tries = 0
+                    for raw_line in r:
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if line.startswith("data:"):
+                            self._handle_sse_payload(line[5:].strip())
+            except Exception:
+                time.sleep(waits[min(tries, len(waits) - 1)])
+                tries += 1
+
     def run_loop(self, pending_err: Optional[str] = None) -> None:
-        """Vòng lặp kiểm tra cập nhật định kỳ."""
+        """Vòng lặp kiểm tra cập nhật + luồng SSE tức thì."""
         if pending_err:
             time.sleep(2)
             if self.on_notify:
                 self.on_notify("Cập nhật thất bại", pending_err)
+        threading.Thread(target=self._sse_loop, daemon=True).start()
         self.wake_event.wait(5)
         while True:
             self.check(manual=False)

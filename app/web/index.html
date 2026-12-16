@@ -182,10 +182,32 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 .list-tbl tbody tr{cursor:pointer}
 .list-name{font-weight:650;font-size:13.5px}
 .list-mail{font-size:11.5px;color:var(--muted)}
-.list-bars{display:flex;gap:6px;min-width:165px;max-width:260px}
-.list-bars .htank{height:22px;border-radius:6px;padding:0 7px}
-.list-bars .htank .hlbl,.list-bars .htank .hpct{font-size:11px}
-.list-bars .htank .hwave{display:none}
+.list-bars{display:flex;flex-direction:column;gap:5px;min-width:170px;max-width:250px}
+/* chế độ Bể nước dọc */
+.grid[data-mode="tank"]{grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
+.vtanks{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:2px 0}
+.vtank-row{display:flex;gap:8px;align-items:flex-start}
+.vtank-col{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center}
+.tank{width:100%;height:92px;position:relative;overflow:hidden;border-radius:12px;background:var(--track);border:1.5px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:6px}
+.vtank-rs{display:flex;flex-direction:column;align-items:center;gap:2px;margin-top:5px;font-size:11px;line-height:1.25;text-align:center;font-variant-numeric:tabular-nums}
+.vtank-rs b{color:var(--text);font-weight:600}
+.vtank-rs .rbadge{font-size:10px;padding:1px 5px;white-space:nowrap}
+.tank.est{border-style:dashed}
+.tank .wfill{position:absolute;left:0;right:0;bottom:0;height:var(--p,0%);background:var(--w);transition:height 1.1s cubic-bezier(.34,1.3,.5,1),background .6s}
+.tank.empty .wfill{opacity:0}
+.tank.est .wfill{opacity:.72}
+.tank .twave{position:absolute;left:0;right:0;bottom:calc(100% - 1px);width:100%;height:10px;overflow:visible;pointer-events:none}
+.tank .water{fill:var(--w);transition:fill .6s}
+@keyframes wave{to{transform:translateX(-32px)}}
+.w1{animation:wave 2.6s linear infinite}.w2{animation:wave 4s linear infinite reverse;opacity:.4}
+.acc:hover .w1{animation-duration:1.4s}
+.tank .bub{display:none;position:absolute;inset:0;pointer-events:none}.tank.live .bub{display:block}
+.tank .bub span{position:absolute;bottom:6px;border-radius:50%;background:rgba(255,255,255,.55);animation:bub 2.8s ease-in infinite}
+.tank .tval{position:relative;z-index:1;display:flex;flex-direction:column;align-items:center;gap:2px}
+.tank .tlbl{font-size:10.5px;font-weight:600;color:rgba(255,255,255,.88);text-shadow:0 1px 3px rgba(0,0,0,.65)}
+.tank .lbl{font-size:18px;font-weight:750;line-height:1.1;color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.65),0 0 2px rgba(0,0,0,.75);font-variant-numeric:tabular-nums}
+.tank .sub{font-size:10.5px;font-weight:500;color:rgba(255,255,255,.88);text-shadow:0 1px 3px rgba(0,0,0,.65);font-variant-numeric:tabular-nums}
+[data-theme=light] .tank .tlbl,[data-theme=light] .tank .lbl,[data-theme=light] .tank .sub{color:var(--text);text-shadow:0 1px 4px rgba(255,255,255,.92),0 0 2px rgba(255,255,255,.98)}
 .lgear{border:0;background:none;cursor:pointer;color:var(--muted);width:28px;height:28px;border-radius:8px;display:inline-grid;place-items:center;transition:background .15s,color .15s}
 .lgear:hover{color:var(--text);background:var(--hover)}
 .lgear svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.8}
@@ -238,7 +260,8 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 .qg.gem .qn-l::before{background:var(--accent)}
 .qg .qn span.qago{font-size:11px;color:var(--muted);font-weight:400}
 .qbs{display:flex;flex-direction:column;gap:5px;min-width:0}
-.qb{display:flex;align-items:center;gap:8px;min-width:0}
+.qb{display:grid;grid-template-columns:48px 1fr 44px;gap:8px;align-items:center;color:var(--muted);font-size:12px}
+.qb b{color:var(--text);font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .qb-wrap{display:flex;flex-direction:column;gap:3px}
 .bar{height:6px;border-radius:4px;background:var(--track);overflow:hidden}
 .bar>div{height:100%;width:var(--p);border-radius:4px;transition:width 1s var(--ease),background .6s}
@@ -250,7 +273,7 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 #qpanel>div{padding:14px 18px}#qpanel>div+div{border-left:1px solid var(--line)}
 #qpanel .gn{font-weight:600;margin-bottom:8px;display:flex;justify-content:space-between;align-items:baseline}
 #qpanel .gn span{font-size:11.5px;color:var(--muted);font-weight:400}
-#qpanel .qb{grid-template-columns:54px 1fr 44px;margin-bottom:6px}
+#qpanel .qb{grid-template-columns:54px 1fr 44px;font-size:inherit;margin-bottom:6px}
 #qpanel .bar{height:8px}
 #qpanel .rs{font-size:11.5px;color:var(--muted);margin:-2px 0 8px 62px;display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .qmsg{padding:14px 18px;border-bottom:1px solid var(--line);color:var(--muted);display:flex;align-items:center;gap:12px}
@@ -427,6 +450,7 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
         <div class="seg" id="viewModeSeg" role="tablist" aria-label="Kiểu hiển thị">
           <span class="pill"></span>
           <button type="button" role="tab" data-mode="card">Card</button>
+          <button type="button" role="tab" data-mode="tank">Bể nước</button>
           <button type="button" role="tab" data-mode="list">Danh sách</button>
         </div>
       </div>
@@ -598,9 +622,9 @@ $('#oRetry').onclick=()=>retry();
 const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
 const nameOf=a=>a.alias||(a.email?a.email.split('@')[0]:'Chưa xác định');
 const COLS=['1','2','4','6'];
-const normView=v=>{const s=String(v||'');if(s==='focus')return '1';if(s==='classic')return '4';if(s==='10'||s==='list')return 'list';return COLS.includes(s)?s:'4'};
+const normView=v=>{const s=String(v||'');if(s==='focus')return '1';if(s==='classic')return '4';if(s==='10'||s==='list')return 'list';if(s==='tank')return 'tank';return COLS.includes(s)?s:'4'};
 const S={accounts:[],cur:null,range:'today',tab:'logs',page:0,size:10,listPage:0,listSize:+(localStorage.list_size||10),detail:null,logs:null,loaded:false,ready:false,view:normView(localStorage.ui_view),cols:COLS.includes(localStorage.ui_cols)?localStorage.ui_cols:'4',sort:['default','quota','recent'].includes(localStorage.ui_sort)?localStorage.ui_sort:'default',filter:'all'};
-if(S.view!=='list')S.cols=S.view;
+if(S.view!=='list'&&S.view!=='tank')S.cols=S.view;
 const agyOk=()=>!(S.st&&S.st.agy_ok===false);
 let renderedView=null,renderedAgyOk=null,viewSaving=false;
 const vt=fn=>document.startViewTransition&&!matchMedia('(prefers-reduced-motion:reduce)').matches?document.startViewTransition(fn):fn();
@@ -667,9 +691,23 @@ function htankHTML(label,pct,color,opts={}){
   const tip=opts.title?` title="${esc(opts.title)}"`:'';
   return `<div class="htank${est?' est':''}${live?' live':''}${empty?' empty':''}"${tip}><div class="hfill" style="--p:${p}%;--w:${color||'var(--accent)'}"><svg class="hwave" viewBox="0 0 8 64" preserveAspectRatio="none"><path class="water hw1" d="${HWAVE}"/></svg></div><div class="hbub"><span style="left:22%;width:2.5px;height:2.5px"></span><span style="left:64%;width:3px;height:3px;animation-delay:1.2s"></span></div><span class="hlbl">${esc(label)}</span><span class="hpct">${esc(val)}</span></div>`;
 }
+const TWAVE='M0 5 Q8 0 16 5 T32 5 T48 5 T64 5 T80 5 T96 5 T112 5 V10 H0 Z';
+function vtankHTML(label,pct,color,opts={}){
+  const p=pct==null?0:Math.max(0,Math.min(100,pct)),est=!!opts.est,live=!!opts.live,empty=pct==null;
+  const val=opts.lbl!=null?opts.lbl:(pct==null?'—':Math.round(pct)+'%');
+  const tip=opts.title?` title="${esc(opts.title)}"`:'';
+  let rs='';
+  if(opts.reset){
+    const s=Math.max(0,opts.reset-Date.now()/1000),c=s<86400?'ok':'warn';
+    rs=`<div class="vtank-rs"><b>${until(opts.reset)}</b><span class="rbadge ${c}">${dt(opts.reset)}</span></div>`;
+  }else if(opts.sub){
+    rs=`<div class="vtank-rs"><span style="color:var(--muted)">${esc(opts.sub)}</span></div>`;
+  }
+  return `<div class="vtank-col"><div class="tank${est?' est':''}${live?' live':''}${empty?' empty':''}"${tip}><div class="wfill" style="--p:${p}%;--w:${color||'var(--accent)'}"><svg class="twave" viewBox="0 0 64 10" preserveAspectRatio="none"><path class="water w1" d="${TWAVE}"/><path class="water w2" d="${TWAVE}"/></svg></div><div class="bub"><span style="left:22%;width:3px;height:3px"></span><span style="left:58%;width:4px;height:4px;animation-delay:1s"></span><span style="left:76%;width:2.5px;height:2.5px;animation-delay:1.9s"></span></div><div class="tval"><span class="tlbl">${esc(label)}</span><span class="lbl">${esc(val)}</span></div></div>${rs}</div>`;
+}
 function qrows(a,cols){
   const gs=a.quota&&a.quota.groups,live=!!(a.last_active&&Date.now()/1000-a.last_active<600);
-  const dense=+cols>=6,one=+cols===1,showReset=+cols<=4;
+  const isTank=cols==='tank',dense=!isTank&&+cols>=6,one=cols==='1',showReset=!isTank&&+cols<=4;
   if(!gs){
     let act='';
     if(!agyOk()&&a.email)act=`<button class="btn sm" data-login>${dense?'Cài agy':'Cài agy để xem % thật'}</button>`;
@@ -679,11 +717,21 @@ function qrows(a,cols){
     let estHtml='';
     if(a.est&&(a.est.remain!=null||a.est.tokens>0)){
       const r=a.est.remain,pct=r==null?null:Math.round(r),c=pctColor(pct);
-      const bar=htankHTML(dense?'5h':'Ước lượng 5h',pct,c,{est:true,live:live&&!!pct,lbl:pct!=null?`~${pct}%`:fmt(a.est.tokens)});
-      const rs=showReset&&a.est.reset?resetHTML(a.est.reset,'fqrs'):'';
-      estHtml=`<div class="qgroups"><div class="qg"><div class="qn"><span class="qn-l">5 giờ</span>${one?`<span class="qago">${a.est.calibrated?'đã hiệu chuẩn':'chưa hiệu chuẩn'}</span>`:''}</div><div class="qbs">${bar}${rs}</div></div></div>`;
+      if(isTank){
+        const sub=a.est.reset?'':(a.est.calibrated?'đã hiệu chuẩn':'chưa hiệu chuẩn');
+        estHtml=`<div class="vtanks"><div class="qg"><div class="qn"><span class="qn-l">5 giờ</span></div><div class="vtank-row">${vtankHTML('Ước lượng',pct,c,{est:true,live:live&&!!pct,lbl:pct!=null?`~${pct}%`:fmt(a.est.tokens),reset:a.est.reset,sub,title:a.est.reset?`Làm mới lúc ${dt(a.est.reset)}`:''})}</div></div></div>`;
+      }else{
+        const bar=htankHTML(dense?'5h':'Ước lượng 5h',pct,c,{est:true,live:live&&!!pct,lbl:pct!=null?`~${pct}%`:fmt(a.est.tokens)});
+        const rs=showReset&&a.est.reset?resetHTML(a.est.reset,'fqrs'):'';
+        estHtml=`<div class="qgroups"><div class="qg"><div class="qn"><span class="qn-l">5 giờ</span>${one?`<span class="qago">${a.est.calibrated?'đã hiệu chuẩn':'chưa hiệu chuẩn'}</span>`:''}</div><div class="qbs">${bar}${rs}</div></div></div>`;
+      }
     }
     return estHtml+act;
+  }
+  if(isTank){
+    return `<div class="vtanks">${gs.map(g=>`<div class="qg${/gemini/i.test(g.name||'')?' gem':''}"><div class="qn"><span class="qn-l">${esc(gname(g.name))}</span></div><div class="vtank-row">${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
+      return vtankHTML(WIN[b.window]||esc(b.window),r,pctColor(r),{live:live&&!!r,reset:b.reset,title:b.reset?`Làm mới lúc ${dt(b.reset)}`:''});
+    }).join('')}</div></div>`).join('')}</div>`;
   }
   return `<div class="qgroups">${gs.map(g=>`<div class="qg${/gemini/i.test(g.name||'')?' gem':''}"><div class="qn"><span class="qn-l">${esc(gname(g.name))}</span>${one?`<span class="qago">cập nhật ${ago(a.quota.fetched)}</span>`:''}</div><div class="qbs">${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
     const lbl=dense?(b.window==='weekly'?'Tuần':'5h'):(WIN[b.window]||esc(b.window));
@@ -695,12 +743,12 @@ function qrows(a,cols){
 // ---------- danh sách (cập nhật theo khoá email, không dựng lại cả lưới)
 const cards=new Map();
 function syncViewUI(){
-  const isList=S.view==='list';
+  const isList=S.view==='list',isTank=S.view==='tank';
   document.querySelectorAll('#viewModeSeg button[data-mode]').forEach(b=>{
-    const on=b.dataset.mode===(isList?'list':'card');
+    const on=b.dataset.mode===(isList?'list':isTank?'tank':'card');
     b.classList.toggle('on',on);b.setAttribute('aria-selected',on);
   });
-  const cc=$('#colCtrl');if(cc)cc.hidden=isList;
+  const cc=$('#colCtrl');if(cc)cc.hidden=isList||isTank;
   const idx=Math.max(0,COLS.indexOf(S.cols));
   const sl=$('#colSlider');if(sl)sl.value=idx;
   const cv=$('#colVal');if(cv)cv.textContent=S.cols;
@@ -718,7 +766,7 @@ async function setView(v,save){
   v=normView(v);
   const changed=v!==S.view;
   S.view=v;localStorage.ui_view=v;
-  if(v!=='list'){S.cols=v;localStorage.ui_cols=v}
+  if(v!=='list'&&v!=='tank'){S.cols=v;localStorage.ui_cols=v}
   syncViewUI();
   if(changed&&S.ready)renderList(false);
   if(save){
@@ -754,16 +802,19 @@ function sortRemain(a){
   if(q.remain==null)return -1;
   return q.remain+(q.est?0:0.01);
 }
+function listBarHTML(lbl,pct,color,opts={}){
+  const val=opts.lbl!=null?opts.lbl:(pct==null?'—':Math.round(pct)+'%');
+  return `<div class="qb"${opts.title?` title="${esc(opts.title)}"`:''}><span>${esc(lbl)}</span><div class="bar"><div style="--p:${pct??0}%;background:${color}"></div></div><b>${esc(val)}</b></div>`;
+}
 function listGroupCell(g,a,isFirst){
   if(g){
     return `<div class="list-bars">${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
-      const lbl=b.window==='weekly'?'Tuần':'5h';
-      return htankHTML(lbl,r,pctColor(r),{title:b.reset?`Làm mới lúc ${dt(b.reset)}`:''});
+      return listBarHTML(WIN[b.window]||esc(b.window),r,pctColor(r),{title:b.reset?`Làm mới lúc ${dt(b.reset)}`:''});
     }).join('')}</div>`;
   }
   if(isFirst&&a.est&&(a.est.remain!=null||a.est.tokens>0)){
     const r=a.est.remain,pct=r==null?null:Math.round(r);
-    return `<div class="list-bars">${htankHTML('Ước lượng 5h',pct,pctColor(pct),{est:true,lbl:pct!=null?`~${pct}%`:fmt(a.est.tokens)})}</div>`;
+    return `<div class="list-bars">${listBarHTML('~5 giờ',pct,pctColor(pct),{title:'Ước lượng 5 giờ',lbl:pct!=null?`~${pct}%`:fmt(a.est.tokens)})}</div>`;
   }
   if(isFirst){
     if(!agyOk()&&a.email)return '<button class="btn sm" data-login>Cài agy</button>';
@@ -826,6 +877,7 @@ function renderList(animate=true){
   S.sumHTML=`<b>${real.length}</b> tài khoản${ex?` · <b style="color:var(--bad)">${ex}</b> hết quota`:''} · <b>${full(tr)}</b> lượt hôm nay`;
   box.hidden=isList;lp.hidden=!isList;
   if(isList){renderListTable(L);return}
+  box.dataset.mode=S.view==='tank'?'tank':'card';
   box.style.setProperty('--cols',S.cols);box.dataset.cols=S.cols;
   if(renderedAgyOk!==ok){cards.clear();box.innerHTML='';renderedAgyOk=ok}
   renderedView=S.view;
@@ -852,7 +904,7 @@ function renderList(animate=true){
     const rf=$('#resetFilter');if(rf)rf.onclick=()=>{S.filter='all';syncViewUI();renderList()};
   }
 }
-$('#viewModeSeg').onclick=e=>{const b=e.target.closest('[data-mode]');if(!b)return;setView(b.dataset.mode==='list'?'list':S.cols,true)};
+$('#viewModeSeg').onclick=e=>{const b=e.target.closest('[data-mode]');if(!b)return;setView(b.dataset.mode==='list'?'list':b.dataset.mode==='tank'?'tank':S.cols,true)};
 $('#colSlider').oninput=e=>setView(COLS[+e.target.value],false);
 $('#colSlider').onchange=e=>setView(COLS[+e.target.value],true);
 $('#listBody').addEventListener('click',e=>{
@@ -1202,7 +1254,8 @@ function setSummary(){
   renderSys(st.sys);
   $('#agyWarn').hidden=st.agy_ok!==false||localStorage.hide_agy_warn==='1';
   const busy=st.scanning||st.quota_fetching;
-  const msg=st.scanning?`Đang quét ${st.done}/${st.total}…`:st.quota_fetching?(st.quota_total?`Đang cập nhật quota (${st.quota_done}/${st.quota_total})…`:'Đang cập nhật quota…'):(S.sumHTML||'');
+  const syncInfo=!busy&&st.quota_last?` · Cập nhật <b data-ago="${st.quota_last}" title="Cập nhật lúc ${dt(st.quota_last)}">${ago(st.quota_last)}</b>${st.quota_next?` · làm mới sau <b>${until(st.quota_next)}</b>`:' · tự động: tắt'}`:'';
+  const msg=st.scanning?`Đang quét ${st.done}/${st.total}…`:st.quota_fetching?(st.quota_total?`Đang cập nhật quota (${st.quota_done}/${st.quota_total})…`:'Đang cập nhật quota…'):((S.sumHTML||'')+syncInfo);
   $('#autoBtn').title=st.quota_last?`Quota cập nhật ${ago(st.quota_last)}${st.quota_next?' · lần tới sau '+dur(Math.max(st.quota_next-now,0)):' · tự động: tắt'}`:'Tự động hỏi lại quota từ server';
   $('#summary').innerHTML=`<span class="dot ${busy?'busy':''}"></span><span>${msg}</span>`;
 }
@@ -1339,7 +1392,7 @@ async function loadList(){
     }
   }catch(e){}  // mất kết nối đã có lớp phủ riêng
 }
-setInterval(()=>document.querySelectorAll('[data-until]').forEach(el=>el.textContent=dur(el.dataset.until-Date.now()/1000)),1000);
+setInterval(()=>{const now=Date.now()/1000;document.querySelectorAll('[data-until]').forEach(el=>el.textContent=dur(el.dataset.until-now));document.querySelectorAll('[data-ago]').forEach(el=>el.textContent=ago(+el.dataset.ago))},1000);
 api('/api/ping').catch(()=>{});setInterval(()=>{if(!NET.off)api('/api/ping').catch(()=>{})},10000);
 loadList();setInterval(()=>{if(NET.off)return;loadList();if(S.cur!==null)loadDetail(false).catch(()=>{})},15000);
 addEventListener('resize',()=>{closeCtx();slide($('#viewModeSeg'),'button','.pill');slide($('#filterSeg'),'button','.pill');slide($('#sortSeg'),'button','.pill');slide($('#ranges'),'button','.pill');slide($('#tabs'),'button','.ul')});

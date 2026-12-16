@@ -207,6 +207,7 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertEqual(self.store.save_app_settings({"ui_view": "focus"})["ui_view"], "1")
         self.assertEqual(self.store.save_app_settings({"ui_view": "list"})["ui_view"], "list")
         self.assertEqual(self.store.save_app_settings({"ui_view": "10"})["ui_view"], "list")
+        self.assertEqual(self.store.save_app_settings({"ui_view": "tank"})["ui_view"], "tank")
 
         with self.assertRaises(ValueError):
             self.store.save_app_settings({"notify_threshold": 99})
@@ -856,6 +857,94 @@ class TestUpdateMechanism(unittest.TestCase):
         finally:
             c.close()
         self.assertEqual(accts, {"b@x.com"})
+
+    def test_ide_conv_not_split_when_scanner_starts_mid_conversation(self):
+        import sqlite3
+
+        gem = os.path.join(self.tmp, "gemini")
+        conv_dir = os.path.join(gem, "antigravity", "conversations")
+        os.makedirs(conv_dir, exist_ok=True)
+        now = int(time.time())
+        dbp = os.path.join(conv_dir, "conv-ide.db")
+        sc = sqlite3.connect(dbp)
+        sc.execute("CREATE TABLE steps (idx INT, metadata BLOB)")
+        sc.execute("CREATE TABLE gen_metadata (idx INT, data BLOB)")
+        sc.execute("INSERT INTO gen_metadata VALUES (0, X''), (1, X'')")
+        sc.commit()
+        sc.close()
+        os.utime(dbp, (now - 120, now - 120))
+
+        app_storage = os.path.join(self.tmp, "app_storage.json")
+        with open(app_storage, "w", encoding="utf-8") as f:
+            json.dump({"agy.onboarding.lastLoginUsername": "new@x.com"}, f)
+
+        db = UsageDatabase(self.cfg.db_path, gem, app_storage)
+        db.init_schema()
+        c = db.connect()
+        try:
+            with c:
+                c.execute("INSERT INTO auth VALUES (?, 'old@x.com', 'ide', '')", (now - 86400,))
+        finally:
+            c.close()
+
+        scanner = LogScanner(db, self.logger)
+        scanner.scan_once()
+
+        c = db.connect()
+        try:
+            accts = {r[0] for r in c.execute("SELECT acct FROM gen")}
+        finally:
+            c.close()
+        self.assertEqual(accts, {"new@x.com"})
+
+    def test_update_sse_payload_validation_and_cooldown(self):
+        from core.updater import UpdateService
+        upd = UpdateService(self.cfg, SettingsStore(self.cfg.settings_path, self.logger), self.logger)
+        self.assertFalse(upd._handle_sse_payload("not-json"))
+        self.assertFalse(upd._handle_sse_payload(json.dumps({"event": "keepalive"})))
+        self.assertFalse(upd._handle_sse_payload(json.dumps({"event": "message", "message": "https://evil.com"})))
+        self.assertFalse(upd._handle_sse_payload(json.dumps({"event": "message", "message": f"v{self.cfg.app_version}"})))
+        self.assertFalse(upd.wake_event.is_set())
+
+        self.assertTrue(upd._handle_sse_payload(json.dumps({"event": "message", "message": "v99.0.0"})))
+        self.assertTrue(upd.wake_event.is_set())
+        upd.wake_event.clear()
+
+        # Trong thời gian cooldown phải bỏ qua ping trùng
+        self.assertFalse(upd._handle_sse_payload(json.dumps({"event": "message", "message": "v99.0.1"})))
+        self.assertFalse(upd.wake_event.is_set())
+
+    def test_update_check_uses_etag_and_handles_304(self):
+        import io
+        import urllib.error
+        from core.updater import UpdateService
+
+        upd = UpdateService(self.cfg, SettingsStore(self.cfg.settings_path, self.logger), self.logger)
+
+        class _Resp:
+            headers = {"ETag": '"abc123"'}
+            def read(self):
+                return json.dumps({"tag_name": f"v{upd.config.app_version}", "assets": []}).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        seen_headers = []
+
+        def _fake_urlopen(req, timeout=10):
+            seen_headers.append(dict(req.header_items()))
+            if len(seen_headers) == 1:
+                return _Resp()
+            raise urllib.error.HTTPError(req.full_url, 304, "Not Modified", {}, io.BytesIO(b""))
+
+        with mock.patch("urllib.request.urlopen", side_effect=_fake_urlopen):
+            st1 = upd.check(manual=False)
+            st2 = upd.check(manual=False)
+
+        self.assertEqual(st1["state"], "up_to_date")
+        self.assertEqual(st2["state"], "up_to_date")
+        self.assertEqual(seen_headers[1].get("If-none-match"), '"abc123"')
 
 
 if __name__ == "__main__":
