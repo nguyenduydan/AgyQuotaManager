@@ -25,7 +25,8 @@ input[type=number]{-moz-appearance:textfield;appearance:textfield}
 .wrap{max-width:1240px;margin:0 auto;padding:20px 24px 48px}
 
 /* header */
-header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap:wrap}
+header.top{display:flex;align-items:center;justify-content:space-between;gap:10px 14px;margin-bottom:14px;flex-wrap:wrap}
+.hdr-actions{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
 .brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
 .brand svg{width:26px;height:26px}
 .brand .ver{font-size:11.5px;font-weight:600;color:var(--muted);background:var(--card2);border:1px solid var(--line);padding:1px 7px;border-radius:999px;font-variant-numeric:tabular-nums}
@@ -43,8 +44,11 @@ header.top{display:flex;align-items:center;gap:10px;margin-bottom:22px;flex-wrap
 .upd-box .uact{display:flex;gap:6px;flex:none}
 .lv{transform-box:fill-box;transform-origin:bottom;animation:brandfill 2.4s var(--ease) infinite alternate}
 @keyframes brandfill{from{transform:scaleY(.55)}to{transform:scaleY(1)}}
-.summary{flex:1;font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:8px;min-width:200px}
-.summary b{color:var(--text);font-weight:600}
+.summary{flex:1 0 100%;order:10;font-size:12.5px;color:var(--muted);display:flex;align-items:center;justify-content:space-between;gap:8px 16px;flex-wrap:wrap;min-width:0;padding:7px 14px;border:1px solid var(--line);border-radius:10px;background:var(--card2);line-height:1.4}
+.summary b{color:var(--text);font-weight:600;white-space:nowrap}
+.sum-left,.sum-right{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.sum-item{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.sum-sep{width:1px;height:12px;background:var(--line)}
 .sys{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 10px;border:1px solid var(--line);border-radius:9px;background:var(--card2);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
 .sys b{color:var(--text);font-weight:600}
 .dot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex:none}
@@ -405,23 +409,25 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
 <div class="wrap">
   <header class="top">
     <div class="brand"><svg viewBox="0 0 32 32"><use href="#i-logo"/></svg>Agy Quota<span class="ver" id="topVer" hidden></span><button type="button" class="upd-pill" id="updBtn" hidden></button></div>
-    <div class="summary" id="summary"></div>
-    <div class="sys" id="sys" hidden></div>
-    <div class="split">
-      <button class="btn" id="refresh" title="Hỏi lại quota và quét log ngay"><svg><use href="#i-refresh"/></svg>Làm mới</button>
-      <div class="dd" id="autoDD">
-        <button class="btn auto" id="autoBtn" aria-haspopup="listbox" aria-expanded="false" title="Tự động hỏi lại quota từ server">
-          <svg><use href="#i-clock"/></svg><span id="autoLbl">5 phút</span><svg class="chev"><use href="#i-chev"/></svg>
-        </button>
-        <div class="menu" id="autoMenu" role="listbox" hidden>
-          <div class="mh">Tự động làm mới quota</div>
-          <div id="autoItems"></div>
+    <div class="hdr-actions">
+      <div class="sys" id="sys" hidden></div>
+      <div class="split">
+        <button class="btn" id="refresh" title="Hỏi lại quota và quét log ngay"><svg><use href="#i-refresh"/></svg>Làm mới</button>
+        <div class="dd" id="autoDD">
+          <button class="btn auto" id="autoBtn" aria-haspopup="listbox" aria-expanded="false" title="Tự động hỏi lại quota từ server">
+            <svg><use href="#i-clock"/></svg><span id="autoLbl">5 phút</span><svg class="chev"><use href="#i-chev"/></svg>
+          </button>
+          <div class="menu" id="autoMenu" role="listbox" hidden>
+            <div class="mh">Tự động làm mới quota</div>
+            <div id="autoItems"></div>
+          </div>
         </div>
       </div>
+      <button class="btn primary" id="add"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button>
+      <button class="btn icon" id="theme" title="Sáng / tối"><svg><use href="#i-moon"/></svg></button>
+      <button class="btn icon" id="settingsBtn" title="Cài đặt ứng dụng"><svg><use href="#i-gear"/></svg></button>
     </div>
-    <button class="btn primary" id="add"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button>
-    <button class="btn icon" id="theme" title="Sáng / tối"><svg><use href="#i-moon"/></svg></button>
-    <button class="btn icon" id="settingsBtn" title="Cài đặt ứng dụng"><svg><use href="#i-gear"/></svg></button>
+    <div class="summary" id="summary"></div>
   </header>
 
   <main id="list">
@@ -874,7 +880,10 @@ function renderList(animate=true){
   if(S.sort==='quota')L=[...L].sort((a,b)=>(sortRemain(b)-sortRemain(a))||((b.last_active||0)-(a.last_active||0)));
   else if(S.sort==='recent')L=[...L].sort((a,b)=>(b.last_active||0)-(a.last_active||0));
   const real=all.filter(a=>a.email),ex=real.filter(a=>qstate(a).remain===0).length,tr=all.reduce((s,a)=>s+a.today.requests,0);
-  S.sumHTML=`<b>${real.length}</b> tài khoản${ex?` · <b style="color:var(--bad)">${ex}</b> hết quota`:''} · <b>${full(tr)}</b> lượt hôm nay`;
+  const parts=[`<span class="sum-item"><b>${real.length}</b> tài khoản</span>`];
+  if(ex)parts.push(`<span class="sum-item"><b style="color:var(--bad)">${ex}</b> hết quota</span>`);
+  parts.push(`<span class="sum-item"><b>${full(tr)}</b> lượt hôm nay</span>`);
+  S.sumHTML=parts.join('<span class="sum-sep"></span>');
   box.hidden=isList;lp.hidden=!isList;
   if(isList){renderListTable(L);return}
   box.dataset.mode=S.view==='tank'?'tank':'card';
@@ -1254,10 +1263,14 @@ function setSummary(){
   renderSys(st.sys);
   $('#agyWarn').hidden=st.agy_ok!==false||localStorage.hide_agy_warn==='1';
   const busy=st.scanning||st.quota_fetching;
-  const syncInfo=!busy&&st.quota_last?` · Cập nhật <b data-ago="${st.quota_last}" title="Cập nhật lúc ${dt(st.quota_last)}">${ago(st.quota_last)}</b>${st.quota_next?` · làm mới sau <b>${until(st.quota_next)}</b>`:' · tự động: tắt'}`:'';
-  const msg=st.scanning?`Đang quét ${st.done}/${st.total}…`:st.quota_fetching?(st.quota_total?`Đang cập nhật quota (${st.quota_done}/${st.quota_total})…`:'Đang cập nhật quota…'):((S.sumHTML||'')+syncInfo);
+  const syncParts=[];
+  if(!busy&&st.quota_last){
+    syncParts.push(`<span class="sum-item">Cập nhật <b data-ago="${st.quota_last}" title="Cập nhật lúc ${dt(st.quota_last)}">${ago(st.quota_last)}</b></span>`);
+    syncParts.push(st.quota_next?`<span class="sum-item">Làm mới sau <b>${until(st.quota_next)}</b></span>`:`<span class="sum-item">Tự động: <b>tắt</b></span>`);
+  }
+  const leftMsg=st.scanning?`<span class="sum-item">Đang quét <b>${st.done}/${st.total}</b>…</span>`:st.quota_fetching?(st.quota_total?`<span class="sum-item">Đang cập nhật quota <b>(${st.quota_done}/${st.quota_total})</b>…</span>`:`<span class="sum-item">Đang cập nhật quota…</span>`):(S.sumHTML||'');
   $('#autoBtn').title=st.quota_last?`Quota cập nhật ${ago(st.quota_last)}${st.quota_next?' · lần tới sau '+dur(Math.max(st.quota_next-now,0)):' · tự động: tắt'}`:'Tự động hỏi lại quota từ server';
-  $('#summary').innerHTML=`<span class="dot ${busy?'busy':''}"></span><span>${msg}</span>`;
+  $('#summary').innerHTML=`<div class="sum-left"><span class="dot ${busy?'busy':''}"></span>${leftMsg}</div>${syncParts.length?`<div class="sum-right">${syncParts.join('<span class="sum-sep"></span>')}</div>`:''}`;
 }
 // ---------- cài đặt ứng dụng
 function renderSettings(){
