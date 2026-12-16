@@ -2,6 +2,18 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.6.0] - 2026-12-16
+
+### Thay đổi
+- fix(ui): tách thanh header và phân bổ đều nội dung trạng thái
+- fix(security): xác thực SHA-256, redirect và chống symlink/zip-bomb khi cập nhật
+- feat(desktop): tự tạo shortcut Start Menu, thêm bộ cài Inno Setup và làm mới README
+- fix: sửa lỗi UI, gán nhầm log, tiến trình nền và cập nhật tức thì qua SSE
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.6.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.5.0] - 2026-12-15
 
 ### Thay đổi
