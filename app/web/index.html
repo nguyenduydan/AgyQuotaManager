@@ -82,6 +82,16 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:10p
 .menu button[aria-selected=true]{color:var(--accent);font-weight:600}
 .menu button[aria-selected=true] .ck{opacity:1;transform:none}
 .menu .sep{height:1px;background:var(--line);margin:4px 6px}
+#rsBtn .rsn{min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:11px;font-weight:700;display:inline-grid;place-items:center;font-variant-numeric:tabular-nums}
+.rsmenu{width:330px;max-height:min(420px,70vh);overflow:auto}
+.rsrow{display:flex;align-items:center;gap:12px;padding:9px 10px;border-radius:9px}
+.rsrow+.rsrow{border-top:1px solid var(--line)}
+.rsrow .rsl{flex:1;min-width:0}
+.rsrow .rsname{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rsrow .rssub{font-size:11.5px;color:var(--muted)}
+.rsrow .rst{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap}
+.rsrow.soon .rst{color:var(--ok)}.rsrow.done .rst{color:var(--ok);font-size:13px}
+.rsempty{padding:18px 10px;text-align:center;color:var(--muted);font-size:13px}
 .menu .sub{font-size:11.5px;color:var(--muted);font-weight:400}
 .ctx{position:fixed;left:0;top:0;right:auto;min-width:215px;z-index:60;transform-origin:top left}
 .ctx button svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;color:var(--muted);flex:none}
@@ -192,6 +202,10 @@ header.top{display:flex;align-items:center;justify-content:space-between;gap:10p
 .list-name{font-weight:650;font-size:13.5px}
 .list-mail{font-size:11.5px;color:var(--muted)}
 .list-bars{display:flex;flex-direction:column;gap:5px;min-width:170px;max-width:250px}
+.lrs{display:grid;grid-template-columns:auto auto;justify-content:start;gap:4px 14px;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.lrs>span{color:var(--muted)}
+.lrs b{font-weight:600}.lrs b.soon{color:var(--ok)}
+.lrs-none{font-size:12px;color:var(--muted)}
 /* chế độ Bể nước dọc */
 .grid[data-mode="tank"]{grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:14px}
 .vtanks{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:2px 0}
@@ -416,6 +430,10 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
     <div class="brand"><svg viewBox="0 0 32 32"><use href="#i-logo"/></svg>Agy Quota<span class="ver" id="topVer" hidden></span><button type="button" class="upd-pill" id="updBtn" hidden></button></div>
     <div class="hdr-actions">
       <div class="sys" id="sys" hidden></div>
+      <div class="dd" id="rsDD">
+        <button class="btn" id="rsBtn" aria-haspopup="true" aria-expanded="false" title="Tài khoản đang hết / sắp hết quota và thời gian hồi"><svg><use href="#i-clock"/></svg>Sắp hồi<span class="rsn" id="rsN" hidden></span></button>
+        <div class="menu rsmenu" id="rsMenu" hidden><div class="mh">Sắp hồi quota</div><div id="rsList"></div></div>
+      </div>
       <div class="split">
         <button class="btn" id="refresh" title="Hỏi lại quota và quét log ngay"><svg><use href="#i-refresh"/></svg>Làm mới</button>
         <div class="dd" id="autoDD">
@@ -470,7 +488,7 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
     <div class="panel" id="listPanel" hidden>
       <div class="list-tbl">
         <table>
-          <thead><tr><th>Tài khoản</th><th>Gemini</th><th>Claude &amp; GPT</th><th class="r">Hôm nay</th><th class="r">Hoạt động</th><th></th></tr></thead>
+          <thead><tr><th>Tài khoản</th><th>Gemini</th><th>Claude &amp; GPT</th><th>Hồi quota</th><th class="r">Hôm nay</th><th class="r">Hoạt động</th><th></th></tr></thead>
           <tbody id="listBody"></tbody>
         </table>
       </div>
@@ -680,6 +698,7 @@ $('#theme').onclick=()=>vt(()=>{localStorage.theme=document.documentElement.data
 // ---------- trạng thái quota
 const pctColor=r=>r==null?'var(--muted)':r>40?'var(--ok)':r>15?'var(--warn)':'var(--bad)';
 const until=t=>`<span data-until="${t}">${dur(t-Date.now()/1000)}</span>`;
+const lowReset=g=>(g.buckets.filter(b=>b.remaining!=null&&b.remaining<=.2&&b.reset).sort((x,y)=>y.reset-x.reset)[0]||{}).reset; // hồi thật = khi bucket cạn cuối cùng reset
 const gname=n=>n.replace(/\s*models?$/i,'').replace(/ and /i,' & ');
 const WIN={'5h':'5 giờ',weekly:'Tuần'};
 function curChip(a){
@@ -821,6 +840,12 @@ function listBarHTML(lbl,pct,color,opts={}){
   const val=opts.lbl!=null?opts.lbl:(pct==null?'—':Math.round(pct)+'%');
   return `<div class="qb"${opts.title?` title="${esc(opts.title)}"`:''}><span>${esc(lbl)}</span><div class="bar"><div style="--p:${pct??0}%;background:${color}"></div></div><b>${esc(val)}</b></div>`;
 }
+// cột Hồi quota: chỉ nhóm đang cạn (≤20%), thời điểm hồi thật = bucket cạn reset muộn nhất
+function listResetCell(a,gs){
+  const now=Date.now()/1000,rows=gs.map(g=>[gname(g.name).replace(/ & .*/,''),lowReset(g)]).filter(x=>x[1]&&x[1]>now);
+  if(!gs.length&&a.exhausted_until>now)rows.push(['5 giờ',a.exhausted_until]);
+  return rows.length?`<div class="lrs">${rows.map(([n,t])=>`<span>${esc(n)}</span><b class="${t-now<3600?'soon':''}" title="Hồi lúc ${dt(t)}">${until(t)}</b>`).join('')}</div>`:'<span class="lrs-none">Đủ quota</span>';
+}
 function listGroupCell(g,a,isFirst){
   if(g){
     return `<div class="list-bars">${g.buckets.map(b=>{const r=b.remaining==null?null:b.remaining*100;
@@ -858,13 +883,14 @@ function renderListTable(L){
       <td><div class="list-name">${esc(nameOf(a))}${cur?`<span style="margin-left:6px">${cur}</span>`:''}${chip}</div>${a.email&&a.alias?`<div class="list-mail">${esc(a.email)}</div>`:''}</td>
       <td>${listGroupCell(gGem,a,true)}</td>
       <td>${listGroupCell(gOther,a,false)}</td>
+      <td>${listResetCell(a,gs)}</td>
       <td class="r">${full(t.requests)} lượt · <b>${fmt(proc)}</b></td>
       <td class="r" style="color:var(--muted)">${ago(a.last_active)}</td>
       <td class="r">${a.email?'<button class="lgear" title="Cài đặt tài khoản"><svg><use href="#i-gear"/></svg></button>':''}</td>
     </tr>`;
   }).join('');
   if(!L.length){
-    body.innerHTML=`<tr><td colspan="6" style="text-align:center;padding:28px;color:var(--muted)">${S.accounts.length?'Không có tài khoản nào khớp bộ lọc.':'Chưa có tài khoản nào.'}</td></tr>`;
+    body.innerHTML=`<tr><td colspan="7" style="text-align:center;padding:28px;color:var(--muted)">${S.accounts.length?'Không có tài khoản nào khớp bộ lọc.':'Chưa có tài khoản nào.'}</td></tr>`;
   }
   const szOpts=[10,20,50].map(n=>`<button type="button" role="option" data-lsz="${n}" aria-selected="${S.listSize===n}">${n} dòng<svg class="ck"><use href="#i-check"/></svg></button>`).join('');
   foot.innerHTML=`<div class="foot-l"><span><b>${L.length?start+1:0}–${Math.min(L.length,start+S.listSize)}</b> / ${L.length} tài khoản</span><span class="fsep"></span>
@@ -1409,13 +1435,41 @@ async function loadList(){
       S.view=normView(r.status.prefs.ui_view);localStorage.ui_view=S.view;syncViewUI();
     }
     if($('#autoMenu').hidden)setAuto(r.status.refresh_minutes);
-    updateBoot(r.status,r.accounts);
+    updateBoot(r.status,r.accounts);rsRender();
     if(S.ready){if(S.cur===null){renderList();syncViewUI()}else{renderList();renderHead()}setSummary()}
     if(!S.ready||r.status.scanning||r.status.quota_fetching||!r.status.quota_last||(r.status.update&&(r.status.update.state==='downloading'||r.status.update.state==='applying'))){
       fastTimer=setTimeout(loadList,700);
     }
   }catch(e){}  // mất kết nối đã có lớp phủ riêng
 }
+// ---------- Sắp hồi quota: nhóm quota ≤20% hồi trong 24h tới, sớm nhất lên đầu
+const RS_WIN=86400;
+function rsItems(now=Date.now()/1000){
+  const out=[];
+  for(const a of S.accounts||[]){
+    const gs=a.quota&&a.quota.groups||[];
+    for(const g of gs){
+      const t=lowReset(g),r=Math.min(...g.buckets.filter(b=>b.remaining!=null).map(b=>b.remaining));
+      if(t>now-60&&t<now+RS_WIN)out.push({name:nameOf(a),sub:`${gname(g.name)} · ${Math.round(r*100)}%`,t});
+    }
+    if(!gs.length&&a.exhausted_until>now-60&&a.exhausted_until<now+RS_WIN)out.push({name:nameOf(a),sub:'Ước lượng 5h · 0%',t:a.exhausted_until});
+  }
+  return out.sort((x,y)=>x.t-y.t);
+}
+const hms=s=>{s=Math.floor(s);const p=n=>String(n).padStart(2,'0');return s>=86400?dur(s):`${p(Math.floor(s/3600))}:${p(Math.floor(s%3600/60))}:${p(s%60)}`};
+function rsRender(){
+  const now=Date.now()/1000,it=rsItems(now),n=it.filter(x=>x.t>now).length;
+  $('#rsN').hidden=!n;$('#rsN').textContent=n;
+  if($('#rsMenu').hidden)return;
+  $('#rsList').innerHTML=it.length?it.map(x=>{const s=x.t-now;
+    return `<div class="rsrow${s<=0?' done':s<3600?' soon':''}" title="Hồi lúc ${dt(x.t)}"><div class="rsl"><div class="rsname">${esc(x.name)}</div><div class="rssub">${esc(x.sub)}</div></div><div class="rst">${s<=0?'Đã hồi':hms(s)}</div></div>`}).join('')
+    :'<div class="rsempty">Không có tài khoản nào hồi trong 24 giờ tới</div>';
+}
+function rsMenu(open){$('#rsMenu').hidden=!open;$('#rsBtn').setAttribute('aria-expanded',open);rsRender()}
+$('#rsBtn').onclick=e=>{e.stopPropagation();rsMenu($('#rsMenu').hidden)};
+document.addEventListener('click',e=>{if(!e.target.closest('#rsDD'))rsMenu(false)});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#rsMenu').hidden)rsMenu(false)});
+setInterval(()=>{if(!$('#rsMenu').hidden)rsRender()},1000);
 setInterval(()=>{const now=Date.now()/1000;document.querySelectorAll('[data-until]').forEach(el=>el.textContent=dur(el.dataset.until-now));document.querySelectorAll('[data-ago]').forEach(el=>el.textContent=ago(+el.dataset.ago))},1000);
 api('/api/ping').catch(()=>{});setInterval(()=>{if(!NET.off)api('/api/ping').catch(()=>{})},10000);
 loadList();setInterval(()=>{if(NET.off)return;loadList();if(S.cur!==null)loadDetail(false).catch(()=>{})},15000);
