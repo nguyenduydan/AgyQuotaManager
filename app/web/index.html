@@ -698,7 +698,12 @@ $('#theme').onclick=()=>vt(()=>{localStorage.theme=document.documentElement.data
 // ---------- trạng thái quota
 const pctColor=r=>r==null?'var(--muted)':r>40?'var(--ok)':r>15?'var(--warn)':'var(--bad)';
 const until=t=>`<span data-until="${t}">${dur(t-Date.now()/1000)}</span>`;
-const lowReset=g=>(g.buckets.filter(b=>b.remaining!=null&&b.remaining<=.2&&b.reset).sort((x,y)=>y.reset-x.reset)[0]||{}).reset; // hồi thật = khi bucket cạn cuối cùng reset
+const LOW=.2;
+function lowReset(g){ // có bucket cạn → hồi khi bucket cạn cuối cùng reset; chưa cạn → bucket thấp sớm nhất reset
+  const bs=g.buckets.filter(b=>b.remaining!=null&&b.remaining<=LOW&&b.reset),out=bs.filter(b=>b.remaining<=0);
+  const ts=(out.length?out:bs).map(b=>b.reset);
+  return ts.length?(out.length?Math.max(...ts):Math.min(...ts)):undefined;
+}
 const gname=n=>n.replace(/\s*models?$/i,'').replace(/ and /i,' & ');
 const WIN={'5h':'5 giờ',weekly:'Tuần'};
 function curChip(a){
@@ -840,11 +845,12 @@ function listBarHTML(lbl,pct,color,opts={}){
   const val=opts.lbl!=null?opts.lbl:(pct==null?'—':Math.round(pct)+'%');
   return `<div class="qb"${opts.title?` title="${esc(opts.title)}"`:''}><span>${esc(lbl)}</span><div class="bar"><div style="--p:${pct??0}%;background:${color}"></div></div><b>${esc(val)}</b></div>`;
 }
-// cột Hồi quota: chỉ nhóm đang cạn (≤20%), thời điểm hồi thật = bucket cạn reset muộn nhất
+// cột Hồi quota: mỗi nhóm một mốc — nhóm cạn (≤20%) lấy lúc hồi thật, còn lại lấy lần reset gần nhất
 function listResetCell(a,gs){
-  const now=Date.now()/1000,rows=gs.map(g=>[gname(g.name).replace(/ & .*/,''),lowReset(g)]).filter(x=>x[1]&&x[1]>now);
+  const now=Date.now()/1000,soon=g=>Math.min(...g.buckets.map(b=>b.reset>now?b.reset:Infinity)); // chưa cạn → mốc reset gần nhất
+  const rows=gs.map(g=>[gname(g.name).replace(/ & .*/,''),lowReset(g)||soon(g)]).filter(x=>x[1]>now&&x[1]<Infinity);
   if(!gs.length&&a.exhausted_until>now)rows.push(['5 giờ',a.exhausted_until]);
-  return rows.length?`<div class="lrs">${rows.map(([n,t])=>`<span>${esc(n)}</span><b class="${t-now<3600?'soon':''}" title="Hồi lúc ${dt(t)}">${until(t)}</b>`).join('')}</div>`:'<span class="lrs-none">Đủ quota</span>';
+  return rows.length?`<div class="lrs">${rows.map(([n,t])=>`<span>${esc(n)}</span><b class="${t-now<3600?'soon':''}" title="Hồi lúc ${dt(t)}">${until(t)}</b>`).join('')}</div>`:'<span class="lrs-none">—</span>';
 }
 function listGroupCell(g,a,isFirst){
   if(g){
