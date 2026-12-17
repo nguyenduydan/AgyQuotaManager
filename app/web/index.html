@@ -963,7 +963,7 @@ $('#listBody').addEventListener('click',e=>{
   const tr=e.target.closest('tr[data-email]');if(!tr)return;
   const a=S.accounts.find(x=>x.email===tr.dataset.email);if(!a)return;
   if(e.target.closest('[data-login]')){openLogin(a.email);return}
-  if(e.target.closest('.lgear')){openCtx(e.target.closest('.lgear'),a.email);return}
+  if(e.target.closest('.lgear')){openDlg(a);return}
   if(a.email)openDetail(a.email);
 });
 $('#filterSeg').onclick=e=>{const b=e.target.closest('[data-filter]');if(b&&b.dataset.filter!==S.filter){S.filter=b.dataset.filter;syncViewUI();renderList()}};
