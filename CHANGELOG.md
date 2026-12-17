@@ -2,6 +2,20 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.7.0] - 2026-12-17
+
+### Thay đổi
+- perf(core): tối ưu chạy nền, giảm polling cửa sổ và nén dữ liệu data
+- fix(tray): bổ sung import Any trong agyquota.py
+- feat(tray): custom menu chuột phải dark mode kèm trạng thái tài khoản đang dùng
+- fix(ui): căn badge Đang sử dụng cùng hàng với tên tài khoản
+- feat(installer): thêm tùy chọn xóa sạch dữ liệu và log khi gỡ cài đặt
+- feat(ui): hiển thị badge Đang sử dụng và sắp xếp tài khoản đang dùng lên đầu
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.7.0-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.6.1] - 2026-12-16
 
 ### Thay đổi
