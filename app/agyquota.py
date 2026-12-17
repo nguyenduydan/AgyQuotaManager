@@ -15,7 +15,7 @@ if BASE not in sys.path:
 
 from core.agy_cli import AgyClient, AgyInstaller, HiddenProcessRunner, LoginManager
 from core.config import AppConfig, ErrorLogger, SettingsStore
-from core.desktop import SystemMetrics, TrayManager, WindowManager, ensure_icon as _ensure_icon_file
+from core.desktop import SystemMetrics, TrayManager, WindowManager, compress_ntfs_tree, ensure_icon as _ensure_icon_file
 from core.quota import QuotaService
 from core.server import QuotaHttpServer, QuotaRequestHandler
 from core.storage import LogScanner, UsageDatabase
@@ -156,14 +156,18 @@ class AgyQuotaApp:
         """Thoát tiến trình khi cửa sổ đóng (nếu tắt close_to_tray hoặc không có tray)."""
         last = time.time()
         while True:
-            time.sleep(2 if use_tray else 5)
+            close_to_tray = use_tray and self.settings.app_prefs()["close_to_tray"]
+            time.sleep(10 if close_to_tray else (2 if use_tray else 5))
             now = time.time()
             if use_tray:
                 if self.windows.find_window():
                     self.windows.window_seen = True
-                elif self.windows.window_seen and not self.settings.app_prefs()["close_to_tray"]:
-                    self.tray.remove()
-                    os._exit(0)
+                elif self.windows.window_seen:
+                    self.windows.window_seen = False
+                    if not close_to_tray:
+                        self.tray.remove()
+                        os._exit(0)
+                    self.metrics.trim_memory()
                 continue
             if now - last > 20:
                 self.last_ping = now
@@ -203,8 +207,10 @@ class AgyQuotaApp:
         if use_tray:
             threading.Thread(target=self.tray.run_loop, args=(url,), daemon=True).start()
         threading.Thread(target=self.watchdog, args=(use_tray,), daemon=True).start()
+        threading.Thread(target=compress_ntfs_tree, args=(self.config.data_dir,), daemon=True).start()
         if "--no-window" not in args:
             self.windows.open(url)
+        self.metrics.trim_memory()
         srv.serve_forever()
 
 

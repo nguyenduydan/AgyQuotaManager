@@ -186,23 +186,29 @@ class UsageDatabase:
         self._titles: dict[str, Any] = {"t": 0.0, "v": {}}
 
     def connect(self) -> sqlite3.Connection:
-        """Mở kết nối SQLite với chế độ WAL."""
+        """Mở kết nối SQLite với cấu hình tối ưu tốc độ và bộ nhớ."""
         os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
         c = sqlite3.connect(self.db_path, timeout=30)
-        c.execute("PRAGMA journal_mode=WAL")
         c.execute("PRAGMA cache_size=-512")
+        c.execute("PRAGMA synchronous=NORMAL")
+        c.execute("PRAGMA temp_store=MEMORY")
         return c
 
     def init_schema(self) -> None:
         """Khởi tạo hoặc nâng cấp schema khi SCHEMA_VERSION thay đổi."""
         c = self.connect()
         try:
+            c.execute("PRAGMA journal_mode=WAL")
             if c.execute("PRAGMA user_version").fetchone()[0] != SCHEMA_VERSION:
+                c.execute("PRAGMA auto_vacuum=INCREMENTAL")
                 for t in ("files", "gen", "auth", "convacct", "exhaust"):
                     c.execute("DROP TABLE IF EXISTS " + t)
                 c.executescript(SCHEMA)
                 c.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
                 c.commit()
+            elif c.execute("PRAGMA freelist_count").fetchone()[0] > 256:
+                c.execute("VACUUM")
+                c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             c.close()
 
@@ -213,6 +219,7 @@ class UsageDatabase:
             with c:
                 for t in ("files", "gen", "auth", "convacct", "exhaust"):
                     c.execute("DELETE FROM " + t)
+            c.execute("VACUUM")
             c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
         finally:
             c.close()
@@ -432,6 +439,8 @@ class LogScanner:
         self.status: dict[str, Any] = {"scanning": False, "done": 0, "total": 0, "last_scan": 0, "errors": 0}
         self._lock = threading.Lock()
         self.rescan_event = threading.Event()
+        self._known: Optional[dict[str, tuple[float, int]]] = None
+        self._last_ide: Optional[str] = None
 
     def get_status(self) -> dict[str, Any]:
         with self._lock:
@@ -440,34 +449,63 @@ class LogScanner:
     def reset_status(self) -> None:
         with self._lock:
             self.status.update(last_scan=0, errors=0)
+            self._known = None
+            self._last_ide = None
 
     def trigger(self) -> None:
         self.rescan_event.set()
 
+    @staticmethod
+    def _scan_dir(gemini_dir: str, sub: str, ext: str, known: dict[str, tuple[float, int]]) -> list[tuple[float, int, str]]:
+        """Quét nhanh thư mục con bằng os.scandir để tránh syscall os.stat dư thừa."""
+        out: list[tuple[float, int, str]] = []
+        try:
+            top_entries = list(os.scandir(gemini_dir))
+        except OSError:
+            return out
+        for acct_dir in top_entries:
+            if not acct_dir.is_dir(follow_symlinks=False):
+                continue
+            target = os.path.join(acct_dir.path, sub)
+            try:
+                with os.scandir(target) as it:
+                    for entry in it:
+                        if not entry.name.endswith(ext) or not entry.is_file(follow_symlinks=False):
+                            continue
+                        try:
+                            st = entry.stat(follow_symlinks=False)
+                        except OSError:
+                            continue
+                        if known.get(entry.path) != (st.st_mtime, st.st_size):
+                            out.append((st.st_mtime, st.st_size, entry.path))
+            except OSError:
+                continue
+        return sorted(out, reverse=True)
+
     def scan_once(self) -> None:
         """Quét các file log và hội thoại theo từng lô (mới nhất trước) để UI có dữ liệu ngay."""
+        ide = self.db.ide_account()
+        if self._known is not None:
+            logs = self._scan_dir(self.db.gemini_dir, "log", ".log", self._known)
+            convs = self._scan_dir(self.db.gemini_dir, "conversations", ".db", self._known)
+            if not logs and not convs and ide == self._last_ide:
+                with self._lock:
+                    self.status.update(scanning=False, last_scan=int(time.time()))
+                if self.on_trim:
+                    self.on_trim()
+                return
+
         conn = self.db.connect()
         try:
             known = {p: (m, s) for p, m, s in conn.execute("SELECT path, mtime, size FROM files")}
-
-            def changed(pattern: str) -> list[tuple[float, int, str]]:
-                out = []
-                for p in glob.glob(pattern):
-                    try:
-                        st = os.stat(p)
-                    except OSError:
-                        continue
-                    if known.get(p) != (st.st_mtime, st.st_size):
-                        out.append((st.st_mtime, st.st_size, p))
-                return sorted(out, reverse=True)
-
-            logs = changed(os.path.join(self.db.gemini_dir, "*", "log", "*.log"))
-            convs = changed(os.path.join(self.db.gemini_dir, "*", "conversations", "*.db"))
+            self._known = known
+            logs = self._scan_dir(self.db.gemini_dir, "log", ".log", known)
+            convs = self._scan_dir(self.db.gemini_dir, "conversations", ".db", known)
             with self._lock:
                 self.status.update(scanning=True, done=0, total=len(logs) + len(convs))
 
-            ide = self.db.ide_account()
             last = conn.execute("SELECT email, ts FROM auth WHERE src='ide' ORDER BY ts DESC LIMIT 1").fetchone()
+            self._last_ide = ide or (last[0] if last else None)
             ide_changed = bool(ide and (not last or last[0] != ide))
             ide_auth_ts = int(time.time())
             prev_ide_ts = last[1] if last else 0
@@ -496,6 +534,7 @@ class LogScanner:
                             conn.executemany("INSERT INTO convacct VALUES(?,?,?,?)", cv)
                             conn.executemany("INSERT INTO exhaust VALUES(?,?,?,?)", ex)
                             conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
+                            known[p] = (mt, sz)
                     except Exception:
                         with self._lock:
                             self.status["errors"] += 1
@@ -515,6 +554,7 @@ class LogScanner:
                             conn.execute("DELETE FROM gen WHERE conv=?", (conv,))
                             conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
                             conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
+                            known[p] = (mt, sz)
                     except Exception:
                         with self._lock:
                             self.status["errors"] += 1
@@ -549,10 +589,9 @@ class LogScanner:
                 with conn:
                     conn.execute(f"UPDATE gen SET acct={ACCT_EXPR}")
 
-            should_trim = bool(logs or convs or not self.status["last_scan"])
             with self._lock:
                 self.status.update(scanning=False, last_scan=int(time.time()))
-            if should_trim and self.on_trim:
+            if self.on_trim:
                 self.on_trim()
         finally:
             conn.close()

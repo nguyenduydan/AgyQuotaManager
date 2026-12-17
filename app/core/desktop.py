@@ -13,6 +13,46 @@ import zlib
 from core.config import AppConfig, ErrorLogger, NO_WINDOW, SettingsStore
 
 
+def compress_ntfs_tree(root_dir: str) -> None:
+    """Nén dữ liệu bằng NTFS compression (Win32) để giảm dung lượng ổ đĩa."""
+    if sys.platform != "win32" or not os.path.isdir(root_dir):
+        return
+    k32 = ctypes.windll.kernel32
+    k32.GetFileAttributesW.argtypes = [ctypes.c_wchar_p]
+    k32.GetFileAttributesW.restype = ctypes.c_ulong
+    k32.CreateFileW.argtypes = [
+        ctypes.c_wchar_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p,
+        ctypes.c_ulong, ctypes.c_ulong, ctypes.c_void_p,
+    ]
+    k32.CreateFileW.restype = ctypes.c_void_p
+    k32.DeviceIoControl.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.c_void_p, ctypes.c_ulong,
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong), ctypes.c_void_p,
+    ]
+    k32.CloseHandle.argtypes = [ctypes.c_void_p]
+    fmt = ctypes.c_ushort(1)  # COMPRESSION_FORMAT_DEFAULT
+    ret = ctypes.c_ulong()
+
+    def _compress_one(path: str, is_dir: bool) -> None:
+        attrs = k32.GetFileAttributesW(path)
+        if attrs == 0xFFFFFFFF or (attrs & 0x0800):  # INVALID or already FILE_ATTRIBUTE_COMPRESSED
+            return
+        flags = 0x02000000 if is_dir else 0x80  # FILE_FLAG_BACKUP_SEMANTICS : FILE_ATTRIBUTE_NORMAL
+        h = k32.CreateFileW(path, 0xC0000000, 7, None, 3, flags, None)
+        if h and h != ctypes.c_void_p(-1).value:
+            try:
+                k32.DeviceIoControl(h, 0x0009C040, ctypes.byref(fmt), 2, None, 0, ctypes.byref(ret), None)
+            finally:
+                k32.CloseHandle(h)
+
+    _compress_one(root_dir, True)
+    for cur, dirs, files in os.walk(root_dir):
+        for d in dirs:
+            _compress_one(os.path.join(cur, d), True)
+        for f in files:
+            _compress_one(os.path.join(cur, f), False)
+
+
 def ensure_start_menu_shortcut(
     root_dir: str,
     icon_path: str,
@@ -193,37 +233,59 @@ class WindowManager:
         self.logger = logger
         self.view_proc: Optional[Any] = None
         self.window_seen = False
+        self._last_hwnd: Optional[int] = None
         self._win_icons: list[Any] = []
+
+    @staticmethod
+    def _win_u32() -> Any:
+        u32 = ctypes.windll.user32
+        if not getattr(u32, "_agy_wm_init", False):
+            u32.IsWindowVisible.argtypes = [ctypes.c_void_p]
+            u32.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
+            u32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+            u32._agy_wm_init = True
+        return u32
+
+    @staticmethod
+    def _is_agy_window(u32: Any, hwnd: int) -> bool:
+        if not u32.IsWindowVisible(hwnd):
+            return False
+        n = u32.GetWindowTextLengthW(hwnd)
+        if n <= 0:
+            return False
+        buf = ctypes.create_unicode_buffer(n + 1)
+        u32.GetWindowTextW(hwnd, buf, n + 1)
+        return buf.value.startswith("Agy Quota")
 
     @staticmethod
     def find_windows() -> list[int]:
         """Tìm tất cả HWND cửa sổ có tiêu đề bắt đầu bằng 'Agy Quota'."""
         if sys.platform != "win32":
             return []
-        u32 = ctypes.windll.user32
-        u32.IsWindowVisible.argtypes = [ctypes.c_void_p]
-        u32.GetWindowTextLengthW.argtypes = [ctypes.c_void_p]
-        u32.GetWindowTextW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int]
+        u32 = WindowManager._win_u32()
         found: list[int] = []
         enum_cb = ctypes.WINFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_ssize_t)
-        u32.EnumWindows.argtypes = [enum_cb, ctypes.c_ssize_t]
+        if not getattr(u32.EnumWindows, "argtypes", None):
+            u32.EnumWindows.argtypes = [enum_cb, ctypes.c_ssize_t]
 
         def _cb(hwnd, _):
-            if u32.IsWindowVisible(hwnd):
-                n = u32.GetWindowTextLengthW(hwnd)
-                if n > 0:
-                    buf = ctypes.create_unicode_buffer(n + 1)
-                    u32.GetWindowTextW(hwnd, buf, n + 1)
-                    if buf.value.startswith("Agy Quota"):
-                        found.append(hwnd)
+            if WindowManager._is_agy_window(u32, hwnd):
+                found.append(hwnd)
             return 1
 
         u32.EnumWindows(enum_cb(_cb), 0)
         return found
 
     def find_window(self) -> Optional[int]:
+        if sys.platform == "win32" and self._last_hwnd:
+            if self._is_agy_window(self._win_u32(), self._last_hwnd):
+                return self._last_hwnd
+            self._last_hwnd = None
         wins = self.find_windows()
-        return wins[0] if wins else None
+        if wins:
+            self._last_hwnd = wins[0]
+            return wins[0]
+        return None
 
     def set_window_aumid(self, hwnd: int, ico_path: str) -> None:
         """Gắn AppUserModelID và thông tin taskbar cho cửa sổ trình duyệt."""
@@ -348,7 +410,7 @@ class WindowManager:
                     self.view_proc = subprocess.Popen([
                         exe, "--app=" + url, "--window-size=1280,860", "--no-first-run",
                         "--no-default-browser-check", "--disable-background-mode",
-                        "--disable-extensions", "--disable-sync",
+                        "--disable-extensions", "--disable-sync", "--disk-cache-size=10485760",
                         "--user-data-dir=" + os.path.join(self.config.data_dir, "profile"),
                     ])
                     threading.Thread(target=self._apply_icon_soon, daemon=True).start()

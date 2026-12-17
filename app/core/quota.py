@@ -54,7 +54,7 @@ class QuotaService:
         tmp = self.config.quota_cache_path + ".tmp"
         try:
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump({"shared": self.shared["email"], "quota": self.quota}, f, ensure_ascii=False)
+                json.dump({"shared": self.shared["email"], "quota": self.quota}, f, ensure_ascii=False, separators=(",", ":"))
             os.replace(tmp, self.config.quota_cache_path)
         except OSError:
             pass
