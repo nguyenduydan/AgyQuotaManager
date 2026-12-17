@@ -166,7 +166,7 @@ class UpdateService:
         self.logger = logger
         self.on_notify = on_notify
         self.on_shutdown = on_shutdown
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()  # check()/start() gọi get_status() khi đang giữ lock
         self.wake_event = threading.Event()
         self._notified_ver: Optional[str] = None
         self._etag: Optional[str] = None

@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -602,6 +603,14 @@ class TestUpdateMechanism(unittest.TestCase):
         self.assertFalse(is_newer_version("1.2.0", "1.2.0"))
         self.assertFalse(is_newer_version("v1.1.9", "1.2.0"))
         self.assertFalse(is_newer_version("bad-ver", "1.2.0"))
+
+    def test_start_and_check_while_downloading_do_not_deadlock(self):
+        self.updater.state["state"] = "downloading"
+        for fn in (self.updater.start, self.updater.check):
+            t = threading.Thread(target=fn, daemon=True)
+            t.start()
+            t.join(2)
+            self.assertFalse(t.is_alive(), fn.__name__)
 
     def test_auto_update_setting_persists(self):
         self.assertFalse(self.settings.app_prefs()["auto_update"])
