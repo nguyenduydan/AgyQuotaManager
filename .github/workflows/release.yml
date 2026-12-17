@@ -5,6 +5,17 @@ on:
     tags:
       - 'v*'
   workflow_dispatch:
+    inputs:
+      bump:
+        description: 'Mức tăng version (auto = suy ra từ Conventional Commits)'
+        required: true
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - patch
+          - minor
+          - major
 
 permissions:
   contents: write
@@ -23,13 +34,15 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Auto-bump version
+      - name: Bump version
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
+        env:
+          BUMP: ${{ inputs.bump }}
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          python scripts/bump_version.py auto --push
+          python scripts/bump_version.py $env:BUMP --push
 
       - name: Resolve and verify version
         id: ver
