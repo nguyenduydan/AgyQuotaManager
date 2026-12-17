@@ -562,8 +562,22 @@ class LoginManager:
             return
         name = re.sub(r"[^a-z0-9]+", "_", email)[:60]
         final = os.path.join(self.config.profiles_dir, name)
-        safe_rmtree(final, self.config.profiles_dir)
-        os.replace(s["profile"], final)
+        old = final + ".old"
+        safe_rmtree(old, self.config.profiles_dir)
+        try:
+            if os.path.exists(final):
+                os.replace(final, old)  # giữ profile cũ tới khi thay thành công
+            os.replace(s["profile"], final)
+        except OSError as e:
+            if os.path.exists(old) and not os.path.exists(final):
+                try:
+                    os.replace(old, final)
+                except OSError:
+                    pass
+            s.update(state="error", error=f"Không lưu được profile đăng nhập: {e}")
+            safe_rmtree(s["profile"], self.config.profiles_dir)
+            return
+        safe_rmtree(old, self.config.profiles_dir)
         self.settings.update_account(email, profile=name, hidden=False)
         s.update(state="done", email=email)
         if self.on_login_done:
