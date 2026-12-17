@@ -62,7 +62,7 @@ class QuotaService:
     def clear(self) -> None:
         """Xóa sạch cache quota trong bộ nhớ và đặt lại đồng hồ."""
         with self._lock:
-            self.quota.clear()
+            self.quota = {}
             self.shared["email"] = None
             self.clock.update(last=0, next=None, done=0, total=0)
             self._alert_state.clear()
@@ -144,7 +144,8 @@ class QuotaService:
         def _fetch(e: str, prof: Optional[str]) -> None:
             res = self.agy.fetch_quota(prof)
             with self._lock:
-                self.quota[e] = res
+                # copy-on-write: các luồng HTTP/tray đang duyệt dict cũ không bị "changed size during iteration"
+                self.quota = {**self.quota, e: res}
                 self.clock["done"] += 1
 
         def _shared() -> None:
@@ -163,9 +164,8 @@ class QuotaService:
             t.start()
         for t in threads:
             t.join()
-        for e in list(self.quota):
-            if e not in targets:
-                del self.quota[e]
+        with self._lock:
+            self.quota = {e: v for e, v in self.quota.items() if e in targets}
         self.save_cache()
         self.check_alerts()
         if self.on_tip_update:
