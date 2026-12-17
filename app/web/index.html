@@ -1456,15 +1456,15 @@ function rsItems(now=Date.now()/1000){
     const gs=a.quota&&a.quota.groups||[];
     for(const g of gs){
       const t=lowReset(g),r=Math.min(...g.buckets.filter(b=>b.remaining!=null).map(b=>b.remaining));
-      if(t>now-60&&t<now+RS_WIN)out.push({name:nameOf(a),sub:`${gname(g.name)} · ${Math.round(r*100)}%`,t});
+      if(t>now-60&&t<now+RS_WIN)out.push({id:a.email||nameOf(a),name:nameOf(a),sub:`${gname(g.name)} · ${Math.round(r*100)}%`,t});
     }
-    if(!gs.length&&a.exhausted_until>now-60&&a.exhausted_until<now+RS_WIN)out.push({name:nameOf(a),sub:'Ước lượng 5h · 0%',t:a.exhausted_until});
+    if(!gs.length&&a.exhausted_until>now-60&&a.exhausted_until<now+RS_WIN)out.push({id:a.email||nameOf(a),name:nameOf(a),sub:'Ước lượng 5h · 0%',t:a.exhausted_until});
   }
   return out.sort((x,y)=>x.t-y.t);
 }
 const hms=s=>{s=Math.floor(s);const p=n=>String(n).padStart(2,'0');return s>=86400?dur(s):`${p(Math.floor(s/3600))}:${p(Math.floor(s%3600/60))}:${p(s%60)}`};
 function rsRender(){
-  const now=Date.now()/1000,it=rsItems(now),n=it.filter(x=>x.t>now).length;
+  const now=Date.now()/1000,it=rsItems(now),n=new Set(it.filter(x=>x.t>now).map(x=>x.id)).size;
   $('#rsN').hidden=!n;$('#rsN').textContent=n;
   if($('#rsMenu').hidden)return;
   $('#rsList').innerHTML=it.length?it.map(x=>{const s=x.t-now;
