@@ -634,6 +634,9 @@ class AgyInstaller:
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                 encoding="utf-8", errors="replace", creationflags=NO_WINDOW, startupinfo=hidden_startupinfo(),
             )
+            # đọc stdout block tới khi PowerShell đóng pipe, nên timeout phải do watchdog kill process
+            watchdog = threading.Timer(180, p.kill)
+            watchdog.start()
             if p.stdout:
                 for raw in p.stdout:
                     line = raw.strip()
@@ -641,6 +644,10 @@ class AgyInstaller:
                         last_line = line
                         with self._lock:
                             self.state["detail"] = line[:160]
+            timed_out = watchdog.finished.is_set()
+            watchdog.cancel()
+            if timed_out:
+                raise subprocess.TimeoutExpired(p.args, 180)
             p.wait(timeout=180)
             with self._lock:
                 self.state.update(step="verifying", detail="Đang kiểm tra agy.exe…")
