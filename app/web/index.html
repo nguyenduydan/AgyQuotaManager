@@ -906,7 +906,7 @@ function renderListTable(L){
       <span class="pgbox" style="padding:0 10px"><span>${S.listPage+1} / ${pages}</span></span>
       <button type="button" class="btn icon nxt" id="lnext" title="Trang sau"${S.listPage+1>=pages?' disabled':''}><svg><use href="#i-back"/></svg></button>
     </div>`;
-  $('#listSizeBtn').onclick=e=>{e.stopPropagation();listSizeMenu($('#listSizeMenu').hidden)};
+  $('#listSizeBtn').onclick=e=>{listSizeMenu($('#listSizeMenu').hidden)};
   $('#listSizeMenu').onclick=e=>{const b=e.target.closest('[data-lsz]');if(!b)return;listSizeMenu(false);S.listSize=+b.dataset.lsz;localStorage.list_size=S.listSize;S.listPage=0;renderList(false)};
   $('#lprev').onclick=()=>{if(S.listPage>0){S.listPage--;renderList(false)}};
   $('#lnext').onclick=()=>{if(S.listPage+1<pages){S.listPage++;renderList(false)}};
@@ -1075,7 +1075,7 @@ function renderTable(anim){
       <label class="pgbox" title="Nhập số trang rồi nhấn Enter"><input id="pg" type="number" inputmode="numeric" min="1" max="${pages}" value="${S.page+1}" aria-label="Trang"><span>/ ${full(pages)}</span></label>
       <button class="btn icon nxt" data-pg="1" title="Trang sau" ${S.page>=pages-1?'disabled':''}><svg><use href="#i-back"/></svg></button>
     </div>`;
-  $('#sizeBtn').onclick=e=>{e.stopPropagation();sizeMenu($('#sizeMenu').hidden)};
+  $('#sizeBtn').onclick=e=>{sizeMenu($('#sizeMenu').hidden)};
   $('#sizeMenu').onkeydown=e=>{
     const items=[...document.querySelectorAll('#sizeMenu button')],i=items.indexOf(document.activeElement);
     if(e.key==='Escape'){sizeMenu(false);$('#sizeBtn').focus()}
@@ -1403,7 +1403,7 @@ function autoMenu(open){
   $('#autoMenu').hidden=!open;$('#autoBtn').setAttribute('aria-expanded',open);
   if(open)(document.querySelector('#autoItems [aria-selected=true]')||document.querySelector('#autoItems button')).focus();
 }
-$('#autoBtn').onclick=e=>{e.stopPropagation();autoMenu($('#autoMenu').hidden)};
+$('#autoBtn').onclick=e=>{autoMenu($('#autoMenu').hidden)};
 document.addEventListener('click',e=>{if(!e.target.closest('#autoDD'))autoMenu(false);if(!e.target.closest('#sizeDD'))sizeMenu(false);if(!e.target.closest('#listSizeDD'))listSizeMenu(false)});
 $('#autoMenu').onkeydown=e=>{
   const items=[...document.querySelectorAll('#autoItems button')],i=items.indexOf(document.activeElement);
@@ -1472,7 +1472,7 @@ function rsRender(){
     :'<div class="rsempty">Không có tài khoản nào hồi trong 24 giờ tới</div>';
 }
 function rsMenu(open){$('#rsMenu').hidden=!open;$('#rsBtn').setAttribute('aria-expanded',open);rsRender()}
-$('#rsBtn').onclick=e=>{e.stopPropagation();rsMenu($('#rsMenu').hidden)};
+$('#rsBtn').onclick=e=>{rsMenu($('#rsMenu').hidden)};
 document.addEventListener('click',e=>{if(!e.target.closest('#rsDD'))rsMenu(false)});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#rsMenu').hidden)rsMenu(false)});
 setInterval(()=>{if(!$('#rsMenu').hidden)rsRender()},1000);
