@@ -2,6 +2,24 @@
 
 Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
 
+## [1.8.1] - 2026-12-17
+
+### Thay đổi
+- fix(ui): nút cài đặt ở chế độ Danh sách mở hộp thoại tài khoản
+- fix(ui): mở menu thả xuống sẽ tự đóng các menu khác
+- fix(ui): badge Sắp hồi đếm theo tài khoản thay vì nhóm quota
+- fix(ui): tính đúng thời điểm hồi quota và luôn hiện thời gian reset trong Danh sách
+- ci(release): cho phép chọn auto/patch/minor/major khi chạy Release
+- fix(release): nhận diện footer BREAKING CHANGE khi bump auto
+- fix(install): timeout 180s khi cài agy thực sự kill tiến trình treo
+- fix(login): giữ profile cũ cho tới khi thay profile mới thành công
+- fix(quota): tránh lỗi duyệt dict khi đang refresh quota song song
+- fix(updater): sửa deadlock khi gọi start/check lúc đang tải bản cập nhật
+
+### Hướng dẫn sử dụng nhanh
+1. Tải `AgyQuota-v1.8.1-win.zip` và giải nén vào một thư mục.
+2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
 ## [1.8.0] - 2026-12-17
 
 ### Thay đổi
