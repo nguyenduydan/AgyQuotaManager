@@ -42,6 +42,18 @@ def next_version(current, part):
     raise ValueError(f"Loai tang version khong hop le: {part}")
 
 
+def git_breaking_since(tag, root=BASE):
+    """True nếu có commit kể từ tag mang footer BREAKING CHANGE (subject không chứa footer)."""
+    try:
+        r = subprocess.run(
+            ["git", "log", f"{tag}..HEAD", "--pretty=format:%B"],
+            cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+        )
+        return r.returncode == 0 and re.search(r"^BREAKING[ -]CHANGE:", r.stdout, re.M) is not None
+    except OSError:
+        return False
+
+
 def git_changes_since(tag, root=BASE):
     try:
         r = subprocess.run(
@@ -80,7 +92,12 @@ def bump(part, notes=None, root=BASE):
     cl_path = os.path.join(root, "CHANGELOG.md")
     old_ver = read_version(agy_path)
     items = [n.strip() for n in notes if n.strip()] if notes else git_changes_since(f"v{old_ver}", root)
-    resolved_part = infer_part(items) if part == "auto" else part
+    if part != "auto":
+        resolved_part = part
+    elif not notes and git_breaking_since(f"v{old_ver}", root):
+        resolved_part = "major"
+    else:
+        resolved_part = infer_part(items)
     new_ver = next_version(old_ver, resolved_part)
 
     with open(agy_path, encoding="utf-8") as f:
