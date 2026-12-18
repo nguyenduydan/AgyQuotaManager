@@ -64,11 +64,11 @@ class AppConfig:
     app_storage_path: str
     agy_default: str
     port: int = 8765
-    app_version: str = "1.3.0"
+    app_version: str = "1.8.0"
     app_aumid: str = "AgyQuota.App"
 
     @classmethod
-    def from_base(cls, base_dir: str, app_version: str = "1.3.0") -> "AppConfig":
+    def from_base(cls, base_dir: str, app_version: str = "1.8.0") -> "AppConfig":
         """Khởi tạo cấu hình từ thư mục app/."""
         base = os.path.abspath(base_dir)
         root = os.path.dirname(base)

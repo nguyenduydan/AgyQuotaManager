@@ -90,6 +90,31 @@ static class Launcher
                 catch { }
             }
         }
+        try
+        {
+            var localPy = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Python");
+            if (Directory.Exists(localPy))
+            {
+                var pyDirs = Directory.GetDirectories(localPy, "Python3*");
+                Array.Sort(pyDirs, StringComparer.OrdinalIgnoreCase);
+                Array.Reverse(pyDirs);
+                foreach (var exe in new[] { "pythonw.exe", "python.exe" })
+                {
+                    foreach (var d in pyDirs)
+                    {
+                        var p = Path.Combine(d, exe);
+                        if (File.Exists(p) && new FileInfo(p).Length > 0) return p;
+                    }
+                }
+            }
+        }
+        catch { }
+        try
+        {
+            var pyLauncher = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "py.exe");
+            if (File.Exists(pyLauncher) && new FileInfo(pyLauncher).Length > 0) return pyLauncher;
+        }
+        catch { }
         return null;
     }
 
