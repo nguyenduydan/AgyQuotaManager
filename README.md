@@ -88,7 +88,7 @@ python app/agyquota.py [tuỳ-chọn]
 
 ```text
 AgyQuotaManager/
-├── AgyQuota.exe             # Launcher Windows chính (biên dịch từ scripts/launcher.cs)
+├── .github/workflows/       # CI/CD song song (lint, test, build, security) & release
 ├── app/
 │   ├── agyquota.py          # Điểm khởi chạy & composition root (AgyQuotaApp)
 │   ├── core/                # Các module nghiệp vụ tách biệt (OOP)
@@ -102,18 +102,26 @@ AgyQuotaManager/
 │   ├── web/                 # Giao diện người dùng (HTML/CSS/JS thuần)
 │   └── webview2/            # Thư viện nhúng Microsoft Edge WebView2
 ├── scripts/
-│   ├── launcher.cs          # Mã nguồn launcher C#
+│   ├── launcher.cs          # Mã nguồn launcher C# (biên dịch ra AgyQuota.exe khi build)
 │   ├── installer.iss        # Script Inno Setup tạo AgyQuota-Setup.exe
-│   ├── build_release.py     # Đóng gói bản zip & installer vào dist/
-│   └── bump_version.py      # Tự động tăng SemVer & cập nhật CHANGELOG.md
+│   ├── build_release.py     # Đóng gói AgyQuota.exe, zip & installer vào dist/
+│   ├── bump_version.py      # Tự động tăng SemVer theo Conventional Commits
+│   └── dev.py               # Dev daemon (tự reload backend & tự build không khóa .exe)
 ├── tests/                   # Bộ kiểm thử đơn vị (unittest)
-├── CHANGELOG.md             # Lịch sử thay đổi theo từng phiên bản
+├── cliff.toml               # Cấu hình git-cliff tự động sinh CHANGELOG.md
+├── CHANGELOG.md             # Lịch sử thay đổi theo từng phiên bản (tự sinh khi release)
 └── AGENTS.md                # Quy tắc Conventional Commits & quy trình phát hành
 ```
 
 ---
 
 ## 🛠️ Kiểm thử, Đóng gói & Phát hành
+
+### Chạy Dev Daemon (môi trường phát triển)
+```bash
+python scripts/dev.py
+```
+Khởi chạy ở chế độ `AGYQUOTA_DEV=1` (mở UI qua Edge/Chrome App Mode nên không khóa `AgyQuota.exe`), tự động khởi động lại backend khi sửa file `.py` và tự biên dịch lại `AgyQuota.exe` khi sửa `scripts/launcher.cs`.
 
 ### Chạy kiểm thử
 ```bash
@@ -128,7 +136,7 @@ Lệnh trên sẽ biên dịch `AgyQuota.exe` từ `scripts/launcher.cs` và xu�
 
 ### Quy trình phát hành phiên bản mới
 - Dự án tuân thủ **Conventional Commits** (chi tiết xem tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md)).
-- Chạy phát hành tự động qua GitHub **Actions → Release → Run workflow**, hoặc chạy trực tiếp từ local:
+- Chạy phát hành tự động qua GitHub **Actions → Release → Run workflow**: tự động tăng SemVer, sinh `CHANGELOG.md` bằng **`git-cliff`** (`cliff.toml`), kiểm tra cú pháp Python/JS + UTF-8 BOM, build `.exe`/`.zip`/`Setup.exe`, chạy toàn bộ `unittest`, tạo **SLSA Build Provenance Attestation** và phát hành **Immutable Release**. Hoặc chạy tăng version từ local:
   ```bash
   python scripts/bump_version.py auto --push
   ```
@@ -138,5 +146,6 @@ Lệnh trên sẽ biên dịch `AgyQuota.exe` từ `scripts/launcher.cs` và xu�
 ## 🔒 Bảo mật & Quyền riêng tư
 
 - **100% Local-First:** Toàn bộ dữ liệu cá nhân (SQLite cache, cài đặt `settings.json`, token phiên CLI theo từng profile trong `data/profiles/`, log hoạt động trong `log/`) đều được lưu trữ cục bộ trên máy bạn.
-- **Giao tiếp nội bộ:** Máy chủ HTTP của giao diện chỉ lắng nghe trên địa chỉ loopback `127.0.0.1`, không gửi dữ liệu sử dụng ra máy chủ trung gian nào.
-- **Toàn vẹn gói tải về:** Mọi bản phát hành đều đi kèm `SHA256SUMS.txt`. Trình tự cập nhật chỉ tải qua HTTPS từ `github.com` / `*.githubusercontent.com` (kiểm tra cả URL sau chuyển hướng), đối chiếu mã **SHA-256**, giới hạn kích thước và chống Zip-Slip / Zip-Bomb / symlink trước khi giải nén.
+- **Giao tiếp nội bộ:** Máy chủ HTTP của giao diện chỉ lắng nghe trên địa chỉ loopback `127.0.0.1`, xác thực mọi yêu cầu `POST` bằng token phiên `X-Agy-Token` và không gửi dữ liệu sử dụng ra máy chủ trung gian nào.
+- **Toàn vẹn gói tải về & Tự rollback:** Mọi bản phát hành đều đi kèm `SHA256SUMS.txt` và SLSA Provenance. Trình tự cập nhật chỉ tải qua HTTPS từ `github.com` / `*.githubusercontent.com` (kiểm tra cả URL sau chuyển hướng), bắt buộc đối chiếu mã **SHA-256** (fail-closed), giới hạn kích thước, chống Zip-Slip / Zip-Bomb / symlink và tự động rollback nếu ghi file thất bại.
+- **Kiểm tra bảo mật tự động:** Mọi Pull Request đều được quét song song qua CI (`lint`, `test`, `build`) và **Strix Security Scan** (`.github/workflows/security.yml`, xuất SARIF).
