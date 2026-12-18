@@ -1022,9 +1022,11 @@ class TestUpdateMechanism(unittest.TestCase):
         scanner = LogScanner(db, self.logger)
         seen_last_scan = []
         orig_sleep = storage_mod.time.sleep
+        caller = threading.current_thread()
 
         def _spy_sleep(sec):
-            seen_last_scan.append(scanner.get_status()["last_scan"])
+            if threading.current_thread() is caller:
+                seen_last_scan.append(scanner.get_status()["last_scan"])
             orig_sleep(0)
 
         with mock.patch.object(storage_mod, "FIRST_SCAN_BATCH", 2), \
@@ -1238,6 +1240,7 @@ class TestQuotaHttpServer(unittest.TestCase):
             f.write(b"MZ")
         with mock.patch.dict(os.environ, {"AGYQUOTA_DEV": "1"}), \
              mock.patch.object(WindowManager, "has_webview2", return_value=True), \
+             mock.patch.object(WindowManager, "_apply_icon_soon"), \
              mock.patch("subprocess.Popen") as p_open, \
              mock.patch("webbrowser.open") as wb_open:
             wm.open("http://127.0.0.1:8765")
