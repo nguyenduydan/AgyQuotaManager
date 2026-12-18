@@ -167,7 +167,8 @@ Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại theo chu
 1. Tải `AgyQuota-v1.0.0-win.zip` và giải nén vào một thư mục.
 2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
 
-[Unreleased]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.1...v1.7.0
 [1.6.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.0...v1.6.1
