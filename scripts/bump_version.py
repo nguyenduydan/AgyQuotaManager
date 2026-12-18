@@ -136,7 +136,7 @@ def insert_changelog(text, new_ver, date_str, items, old_ver=None, repo=DEFAULT_
     return out
 
 
-def bump(part, notes=None, root=BASE):
+def bump(part, notes=None, root=BASE, write_changelog=True):
     agy_path = os.path.join(root, "app", "agyquota.py")
     cl_path = os.path.join(root, "CHANGELOG.md")
     old_ver = read_version(agy_path)
@@ -157,9 +157,10 @@ def bump(part, notes=None, root=BASE):
     with open(agy_path, "w", encoding="utf-8") as f:
         f.write(updated)
 
-    cl_text = open(cl_path, encoding="utf-8").read() if os.path.exists(cl_path) else "# Changelog\n"
-    with open(cl_path, "w", encoding="utf-8") as f:
-        f.write(insert_changelog(cl_text, new_ver, date.today().isoformat(), items, old_ver=old_ver))
+    if write_changelog:
+        cl_text = open(cl_path, encoding="utf-8").read() if os.path.exists(cl_path) else "# Changelog\n"
+        with open(cl_path, "w", encoding="utf-8") as f:
+            f.write(insert_changelog(cl_text, new_ver, date.today().isoformat(), items, old_ver=old_ver))
 
     return old_ver, new_ver
 
@@ -171,6 +172,7 @@ def main(argv=None):
     p.add_argument("--tag", action="store_true", help="Commit app/agyquota.py + CHANGELOG.md va tao tag")
     p.add_argument("--push", action="store_true", help="Tu dong commit, tag va push len origin main")
     p.add_argument("--allow-dirty", action="store_true", help="Bo qua kiem tra nhanh main / working tree sach")
+    p.add_argument("--no-changelog", action="store_true", help="Chi cap nhat APP_VERSION, de git-cliff sinh CHANGELOG.md")
     args = p.parse_args(argv)
 
     if args.push and not args.allow_dirty:
@@ -181,7 +183,7 @@ def main(argv=None):
         if st.stdout.strip():
             raise RuntimeError("Working tree dang ban — hay commit hoac stash truoc khi --push")
 
-    old_ver, new_ver = bump(args.part, args.note)
+    old_ver, new_ver = bump(args.part, args.note, write_changelog=not args.no_changelog)
     print(f"Bumped {old_ver} -> {new_ver}")
     if args.tag or args.push:
         subprocess.run(["git", "add", "app/agyquota.py", "CHANGELOG.md"], cwd=BASE, check=True)

@@ -354,6 +354,23 @@ class AppSettingsAndRelease(unittest.TestCase):
             with self.assertRaises(ValueError):
                 bump_version.bump("auto", root=empty_root)
 
+        # --no-changelog (write_changelog=False) chỉ tăng APP_VERSION, không tạo CHANGELOG.md
+        no_cl_root = os.path.join(self.tmp, "no_cl_bump")
+        os.makedirs(os.path.join(no_cl_root, "app"), exist_ok=True)
+        with open(os.path.join(no_cl_root, "app", "agyquota.py"), "w", encoding="utf-8") as f:
+            f.write('APP_VERSION = "1.8.1"\n')
+        bump_version.bump("patch", notes=["fix: x"], root=no_cl_root, write_changelog=False)
+        self.assertEqual(bump_version.read_version(os.path.join(no_cl_root, "app", "agyquota.py")), "1.8.2")
+        self.assertFalse(os.path.exists(os.path.join(no_cl_root, "CHANGELOG.md")))
+
+        # cliff.toml tồn tại và cấu hình chuẩn open-source
+        cliff_path = os.path.join(ROOT, "cliff.toml")
+        self.assertTrue(os.path.exists(cliff_path))
+        with open(cliff_path, encoding="utf-8") as f:
+            cliff_txt = f.read()
+        for token in ("conventional_commits = true", "Features", "Bug Fixes", "Breaking Changes"):
+            self.assertIn(token, cliff_txt)
+
 
 class ErrorLogging(unittest.TestCase):
     def setUp(self):

@@ -75,6 +75,7 @@ Mọi commit đẩy lên `main` **phải** tuân theo định dạng:
 ## 2. Quy trình phát hành chuẩn quốc tế (Immutable Release)
 1. Commit/push bình thường lên `main` theo đúng định dạng trên (**không** sửa tay số version khi làm việc thường ngày).
 2. Khi phát hành bản mới qua GitHub **Actions → Release → Run workflow** (`auto` / `patch` / `minor` / `major`):
-   - Workflow chạy `scripts/bump_version.py` cục bộ, **kiểm tra cú pháp Python/JS + UTF-8 BOM → Build `.exe` / `.zip` / `Setup.exe` → chạy toàn bộ `unittest`**.
+   - Workflow chạy `scripts/bump_version.py --no-changelog` để tăng `APP_VERSION`, sau đó dùng **`git-cliff`** (`cliff.toml`) tự động sinh toàn bộ `CHANGELOG.md` từ Conventional Commits (không sửa tay `CHANGELOG.md`).
+   - Tiếp theo chạy **kiểm tra cú pháp Python/JS + UTF-8 BOM → Build `.exe` / `.zip` / `Setup.exe` → chạy toàn bộ `unittest`**.
    - Chỉ khi **toàn bộ kiểm tra đều PASS**, workflow mới commit `chore(release): vx.y.z`, gắn tag `vx.y.z`, push lên `main`, tạo SLSA Build Provenance Attestation và phát hành **Immutable Release** (không ghi đè tag đã tồn tại).
 3. Hoặc chạy trực tiếp từ local (yêu cầu đang ở nhánh `main` và working tree sạch): `python scripts/bump_version.py auto --push`.
