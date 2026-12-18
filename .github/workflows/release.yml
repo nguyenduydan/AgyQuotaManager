@@ -19,6 +19,12 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -34,15 +40,17 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Bump version
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Bump version locally (pre-verify)
         if: github.event_name == 'workflow_dispatch'
         shell: pwsh
         env:
           BUMP: ${{ inputs.bump }}
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          python scripts/bump_version.py $env:BUMP --push
+        run: python scripts/bump_version.py $env:BUMP
 
       - name: Resolve and verify version
         id: ver
@@ -61,6 +69,13 @@ jobs:
           "version=$appVersion" >> $env:GITHUB_OUTPUT
           "tag=$tag" >> $env:GITHUB_OUTPUT
 
+      - name: Verify Python, JS syntax, and UTF-8 no BOM
+        shell: pwsh
+        run: |
+          python -c "import pathlib, py_compile; files=[str(p) for d in ('app','scripts','tests') for p in pathlib.Path(d).rglob('*.py')]; [py_compile.compile(f, doraise=True) for f in files]; print('Compiled', len(files), 'Python files')"
+          python -c "import pathlib; paths=[p for d in ('app','scripts','tests','.github') for p in pathlib.Path(d).rglob('*') if p.is_file() and p.suffix in ('.py','.html','.js','.css','.yml','.yaml','.iss','.cs','.md','.json')]; bom=[str(p) for p in paths if p.read_bytes().startswith(b'\xef\xbb\xbf')]; assert not bom, f'UTF-8 BOM detected: {bom}'"
+          python -c "import re, subprocess, tempfile, os; s=open('app/web/index.html', encoding='utf-8').read(); m=re.search(r'<script>(.*)</script>', s, re.S); f=tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8'); f.write(m.group(1)); f.close(); r=subprocess.run(['node', '--check', f.name], capture_output=True, text=True); os.unlink(f.name); print(r.stdout or r.stderr or 'JS syntax OK'); exit(r.returncode)"
+
       - name: Build AgyQuota.exe, zip, and Windows installer
         shell: pwsh
         run: python scripts/build_release.py --installer
@@ -68,6 +83,40 @@ jobs:
       - name: Run unit tests
         shell: pwsh
         run: python -m unittest discover -s tests -v
+
+      - name: Check immutable release tag does not exist
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.ver.outputs.tag }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Error "Release $tag da ton tai (Immutable Release — khong duoc ghi de)."
+            exit 1
+          }
+
+      - name: Commit, tag, and push version bump
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app/agyquota.py CHANGELOG.md
+          git commit -m "chore(release): $env:TAG"
+          git tag -a $env:TAG -m "Release $env:TAG"
+          git push origin main
+          git push origin $env:TAG
+
+      - name: Attest build provenance (SLSA)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            dist/AgyQuota-v${{ steps.ver.outputs.version }}-win.zip
+            dist/AgyQuota-Setup.exe
+            dist/SHA256SUMS.txt
 
       - name: Extract release notes
         shell: pwsh
@@ -88,13 +137,7 @@ jobs:
           $setupPath = "dist/AgyQuota-Setup.exe"
           $sumsPath = "dist/SHA256SUMS.txt"
           $notesPath = "dist/RELEASE_NOTES.md"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE -eq 0) {
-            gh release edit $tag --title "Agy Quota $tag" --notes-file $notesPath
-            gh release upload $tag $zipPath $setupPath $sumsPath --clobber
-          } else {
-            gh release create $tag $zipPath $setupPath $sumsPath --title "Agy Quota $tag" --notes-file $notesPath
-          }
+          gh release create $tag $zipPath $setupPath $sumsPath --title "Agy Quota $tag" --notes-file $notesPath
 
       - name: Notify live update channel
         if: success()

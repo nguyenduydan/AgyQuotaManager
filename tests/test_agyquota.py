@@ -329,11 +329,30 @@ class AppSettingsAndRelease(unittest.TestCase):
         with self.assertRaises(ValueError):
             bump_version.next_version("1.0.0", "invalid")
         self.assertEqual(bump_version.infer_part(["fix: a", "docs: b"]), "patch")
+        self.assertEqual(bump_version.infer_part(["fix(release): nhận diện footer BREAKING CHANGE khi bump auto"]), "patch")
         self.assertEqual(bump_version.infer_part(["fix: a", "feat(ui): b"]), "minor")
         self.assertEqual(bump_version.infer_part(["feat!: breaking"]), "major")
-        cl = bump_version.insert_changelog("# Changelog\n\n## [1.0.0] - 2026-12-15\n- Init\n", "1.0.1", "2026-12-16", ["fix: bug"])
+        cl = bump_version.insert_changelog(
+            "# Changelog\n\n## [Unreleased]\n\n## [1.0.0] - 2026-12-15\n- Init\n",
+            "1.0.1", "2026-12-16",
+            ["feat(ui): new view", "fix(security): check hash", "ci: skip me"],
+            old_ver="1.0.0",
+        )
         self.assertLess(cl.index("## [1.0.1] - 2026-12-16"), cl.index("## [1.0.0] - 2026-12-15"))
-        self.assertIn("AgyQuota-v1.0.1-win.zip", cl)
+        self.assertGreater(cl.index("## [1.0.1] - 2026-12-16"), cl.index("## [Unreleased]"))
+        self.assertIn("### Tính năng mới", cl)
+        self.assertIn("### Bảo mật", cl)
+        self.assertNotIn("skip me", cl)
+        self.assertIn("[1.0.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.0...v1.0.1", cl)
+
+        # Chặn release rỗng khi không có commit mới kể từ tag
+        empty_root = os.path.join(self.tmp, "empty_bump")
+        os.makedirs(os.path.join(empty_root, "app"), exist_ok=True)
+        with open(os.path.join(empty_root, "app", "agyquota.py"), "w", encoding="utf-8") as f:
+            f.write('APP_VERSION = "1.8.0"\n')
+        with mock.patch.object(bump_version, "git_changes_since", return_value=[]):
+            with self.assertRaises(ValueError):
+                bump_version.bump("auto", root=empty_root)
 
 
 class ErrorLogging(unittest.TestCase):

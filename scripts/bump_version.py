@@ -8,6 +8,8 @@ import sys
 
 BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VER_RE = re.compile(r'^(APP_VERSION\s*=\s*")(\d+\.\d+\.\d+)(").*$', re.M)
+CC_RE = re.compile(r"^([a-z]+)(?:\(([^)]+)\))?(!)?:\s*(.+)$")
+DEFAULT_REPO = "nguyenduydan/AgyQuotaManager"
 
 
 def read_version(agy_path):
@@ -20,7 +22,7 @@ def read_version(agy_path):
 
 def infer_part(commits):
     for c in commits:
-        if "BREAKING CHANGE" in c or re.match(r"^[a-z]+(\([^)]+\))?!:", c):
+        if re.match(r"^[a-z]+(\([^)]+\))?!:", c):
             return "major"
     for c in commits:
         if re.match(r"^feat(\([^)]+\))?:", c):
@@ -62,29 +64,76 @@ def git_changes_since(tag, root=BASE):
         )
         if r.returncode != 0:
             return ["Cập nhật và cải thiện độ ổn định."]
-        lines = [
+        return [
             ln.strip() for ln in r.stdout.splitlines()
-            if ln.strip() and not ln.startswith(("Merge ", "Release v"))
+            if ln.strip() and not ln.strip().startswith(("Merge ", "Release v", "chore(release):"))
         ]
-        return lines or ["Cập nhật và cải thiện độ ổn định."]
     except OSError:
         return ["Cập nhật và cải thiện độ ổn định."]
 
 
-def insert_changelog(text, new_ver, date_str, items):
-    bullets = "\n".join(f"- {it}" for it in items)
-    section = (
-        f"## [{new_ver}] - {date_str}\n\n"
-        f"### Thay đổi\n{bullets}\n\n"
-        f"### Hướng dẫn sử dụng nhanh\n"
-        f"1. Tải `AgyQuota-v{new_ver}-win.zip` và giải nén vào một thư mục.\n"
-        f"2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`)."
-    )
-    m = re.search(r"^## \[?", text, re.M)
-    if m:
-        return text[:m.start()] + section + "\n\n" + text[m.start():]
-    sep = "\n\n" if text.strip() else ""
-    return text.rstrip() + sep + section + "\n"
+def _format_changelog_sections(items):
+    """Phân nhóm Conventional Commits theo chuẩn Keep a Changelog và lọc commit nội bộ."""
+    groups = {"feat": [], "security": [], "fix": [], "perf": [], "other": []}
+    for raw in items:
+        s = raw.strip()
+        m = CC_RE.match(s)
+        if not m:
+            groups["other"].append(s)
+            continue
+        typ, scope, _bang, desc = m.groups()
+        sc = (scope or "").strip().lower()
+        if typ in ("ci", "test", "chore", "build", "style", "docs") or (typ == "fix" and sc in ("test", "ci")):
+            continue
+        line = f"**{scope}:** {desc}" if scope else desc
+        if sc == "security":
+            groups["security"].append(line)
+        elif typ in ("feat", "fix", "perf"):
+            groups[typ].append(line)
+        else:
+            groups["other"].append(line)
+
+    labels = [
+        ("feat", "### Tính năng mới"),
+        ("security", "### Bảo mật"),
+        ("fix", "### Sửa lỗi"),
+        ("perf", "### Hiệu năng"),
+        ("other", "### Thay đổi khác"),
+    ]
+    blocks = [
+        f"{title}\n" + "\n".join(f"- {it}" for it in groups[key])
+        for key, title in labels if groups[key]
+    ]
+    if not blocks:
+        blocks = ["### Thay đổi khác\n- Cải thiện độ ổn định và bảo trì nội bộ."]
+    return "\n\n".join(blocks)
+
+
+def insert_changelog(text, new_ver, date_str, items, old_ver=None, repo=DEFAULT_REPO):
+    section = f"## [{new_ver}] - {date_str}\n\n{_format_changelog_sections(items)}"
+    unrel = re.search(r"^## \[Unreleased\][^\n]*\n", text, re.M)
+    if unrel:
+        pos = unrel.end()
+        after = text[pos:].lstrip("\r\n")
+        out = text[:pos] + "\n" + section + ("\n\n" + after if after else "\n")
+    else:
+        m = re.search(r"^## \[?", text, re.M)
+        if m:
+            out = text[:m.start()] + section + "\n\n" + text[m.start():]
+        else:
+            sep = "\n\n" if text.strip() else ""
+            out = text.rstrip() + sep + section + "\n"
+
+    if old_ver and repo:
+        unrel_link = f"[Unreleased]: https://github.com/{repo}/compare/v{new_ver}...HEAD"
+        ver_link = f"[{new_ver}]: https://github.com/{repo}/compare/v{old_ver}...v{new_ver}"
+        out = re.sub(r"^\[Unreleased\]:.*\n?", "", out, flags=re.M).rstrip() + "\n"
+        if re.search(r"^\[[^\]]+\]:\s*https://", out, re.M):
+            first_link = re.search(r"^\[[^\]]+\]:\s*https://", out, re.M)
+            out = out[:first_link.start()] + f"{unrel_link}\n{ver_link}\n" + out[first_link.start():]
+        else:
+            out += f"\n{unrel_link}\n{ver_link}\n"
+    return out
 
 
 def bump(part, notes=None, root=BASE):
@@ -92,6 +141,8 @@ def bump(part, notes=None, root=BASE):
     cl_path = os.path.join(root, "CHANGELOG.md")
     old_ver = read_version(agy_path)
     items = [n.strip() for n in notes if n.strip()] if notes else git_changes_since(f"v{old_ver}", root)
+    if not items:
+        raise ValueError(f"Không có commit mới nào kể từ v{old_ver}")
     if part != "auto":
         resolved_part = part
     elif not notes and git_breaking_since(f"v{old_ver}", root):
@@ -108,7 +159,7 @@ def bump(part, notes=None, root=BASE):
 
     cl_text = open(cl_path, encoding="utf-8").read() if os.path.exists(cl_path) else "# Changelog\n"
     with open(cl_path, "w", encoding="utf-8") as f:
-        f.write(insert_changelog(cl_text, new_ver, date.today().isoformat(), items))
+        f.write(insert_changelog(cl_text, new_ver, date.today().isoformat(), items, old_ver=old_ver))
 
     return old_ver, new_ver
 
@@ -119,13 +170,22 @@ def main(argv=None):
     p.add_argument("--note", action="append", help="Ghi chu thay doi (co the truyen nhieu lan)")
     p.add_argument("--tag", action="store_true", help="Commit app/agyquota.py + CHANGELOG.md va tao tag")
     p.add_argument("--push", action="store_true", help="Tu dong commit, tag va push len origin main")
+    p.add_argument("--allow-dirty", action="store_true", help="Bo qua kiem tra nhanh main / working tree sach")
     args = p.parse_args(argv)
+
+    if args.push and not args.allow_dirty:
+        br = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=BASE, capture_output=True, text=True)
+        if br.returncode != 0 or br.stdout.strip() != "main":
+            raise RuntimeError("Chi duoc --push tu nhanh 'main'")
+        st = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=BASE, capture_output=True, text=True)
+        if st.stdout.strip():
+            raise RuntimeError("Working tree dang ban — hay commit hoac stash truoc khi --push")
 
     old_ver, new_ver = bump(args.part, args.note)
     print(f"Bumped {old_ver} -> {new_ver}")
     if args.tag or args.push:
         subprocess.run(["git", "add", "app/agyquota.py", "CHANGELOG.md"], cwd=BASE, check=True)
-        subprocess.run(["git", "commit", "-m", f"Release v{new_ver}"], cwd=BASE, check=True)
+        subprocess.run(["git", "commit", "-m", f"chore(release): v{new_ver}"], cwd=BASE, check=True)
         subprocess.run(["git", "tag", "-a", f"v{new_ver}", "-m", f"Release v{new_ver}"], cwd=BASE, check=True)
     if args.push:
         subprocess.run(["git", "push", "origin", "main"], cwd=BASE, check=True)

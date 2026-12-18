@@ -23,10 +23,11 @@
 - Hỗ trợ đăng nhập thêm tài khoản và tự động cài đặt `agy` CLI ngay trong giao diện ứng dụng.
 - Bổ sung **bể ước lượng chu kỳ 5h** tính từ log local khi cần theo dõi nhanh.
 
-### 2. Hai chế độ giao diện & Bể nước trực quan
-- **Chế độ Gọn (Multi-account Grid):** Bể nước ngang chuyển động, thanh trượt điều chỉnh **1 – 2 – 4 – 6 cột**, tab danh sách phân trang, hỗ trợ lọc và sắp xếp tài khoản.
-- **Chế độ Tập trung (Focus View):** Bể nước `%` kích thước lớn, hiển thị nổi bật tổng token hôm nay (`Input` / `Output` / `Cache`, tỉ lệ `Cache hit`) và thanh tiến trình cho từng nhóm model (`Gemini`, `Claude & GPT`).
-- Tự động ghi nhớ chế độ giao diện và tuỳ chọn cá nhân vào `data/settings.json`.
+### 2. Ba chế độ giao diện & Bể nước trực quan
+- **Chế độ Thẻ (Grid 1–2–4–6 cột):** Bể nước ngang chuyển động, thanh trượt điều chỉnh **1 – 2 – 4 – 6 cột** (1 cột hiển thị thẻ Tập trung với tổng token `Input` / `Output` / `Cache`, tỉ lệ `Cache hit`).
+- **Chế độ Bể nước (Tank View):** Bể nước đứng `%` lớn rõ ràng cho từng nhóm model (`Gemini`, `Claude & GPT`), kèm mốc hồi quota.
+- **Chế độ Danh sách (List View):** Bảng tổng hợp phân trang (10 / 20 / 50 dòng), cột nhóm quota và cột **Hồi quota** kèm popover **Sắp hồi** trong 24h.
+- Hỗ trợ lọc, sắp xếp và tự động ghi nhớ tuỳ chọn cá nhân vào `data/settings.json`.
 
 ### 3. Thống kê Token chuyên sâu từ Log Local
 - Quét và tổng hợp dữ liệu sử dụng từ `~/.gemini/*` vào SQLite cache nội bộ.
@@ -123,7 +124,7 @@ python -m unittest discover -s tests
 ```bash
 python scripts/build_release.py
 ```
-Gói zip sạch (đã loại bỏ thư mục `data/` cá nhân) sẽ được xuất ra tại `dist/AgyQuota-v<version>-win.zip`.
+Lệnh trên sẽ biên dịch `AgyQuota.exe` từ `scripts/launcher.cs` và xuất gói zip sạch (không kèm `data/`) tại `dist/AgyQuota-v<version>-win.zip`. *(Nếu chạy từ mã nguồn clone lần đầu, chạy lệnh này để tạo `AgyQuota.exe` hoặc mở trực tiếp `python app/agyquota.py`.)*
 
 ### Quy trình phát hành phiên bản mới
 - Dự án tuân thủ **Conventional Commits** (chi tiết xem tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md)).

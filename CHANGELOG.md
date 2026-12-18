@@ -1,6 +1,8 @@
 # Changelog
 
-Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đây.
+Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại theo chuẩn [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
 
 ## [1.8.1] - 2026-12-17
 
@@ -164,3 +166,18 @@ Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại tại đ
 ### Hướng dẫn sử dụng nhanh
 1. Tải `AgyQuota-v1.0.0-win.zip` và giải nén vào một thư mục.
 2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+
+[Unreleased]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.0...HEAD
+[1.8.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.7.0...v1.8.0
+[1.7.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.1...v1.7.0
+[1.6.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.0...v1.6.1
+[1.6.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.5.0...v1.6.0
+[1.5.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.4.1...v1.5.0
+[1.4.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.4.0...v1.4.1
+[1.4.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.3.0...v1.4.0
+[1.3.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.2.0...v1.3.0
+[1.2.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.1.1...v1.2.0
+[1.1.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.1.0...v1.1.1
+[1.1.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.1...v1.1.0
+[1.0.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.0...v1.0.1
+[1.0.0]: https://github.com/nguyenduydan/AgyQuotaManager/releases/tag/v1.0.0
