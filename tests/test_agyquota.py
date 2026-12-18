@@ -1223,6 +1223,28 @@ class TestQuotaHttpServer(unittest.TestCase):
         self.assertIn("Lỗi máy chủ nội bộ".encode("utf-8"), data)
         self.assertTrue(any("secret internal path" in m for m in self.logged))
 
+    def test_dev_mode_skips_exe_lock(self):
+        from types import SimpleNamespace
+        from core.desktop import WindowManager
+        wm = WindowManager(
+            SimpleNamespace(root_dir=self.tmp, base_dir=os.path.join(self.tmp, "app"), data_dir=self.tmp),
+            SimpleNamespace(),
+            SimpleNamespace(write=lambda *a, **kw: None),
+        )
+        os.makedirs(os.path.join(self.tmp, "app", "webview2"), exist_ok=True)
+        with open(os.path.join(self.tmp, "AgyQuota.exe"), "wb") as f:
+            f.write(b"MZ")
+        with open(os.path.join(self.tmp, "app", "webview2", "WebView2Loader.dll"), "wb") as f:
+            f.write(b"MZ")
+        with mock.patch.dict(os.environ, {"AGYQUOTA_DEV": "1"}), \
+             mock.patch.object(WindowManager, "has_webview2", return_value=True), \
+             mock.patch("subprocess.Popen") as p_open, \
+             mock.patch("webbrowser.open") as wb_open:
+            wm.open("http://127.0.0.1:8765")
+        for call in p_open.call_args_list:
+            self.assertNotIn("--view", call.args[0])
+        self.assertTrue(p_open.called or wb_open.called)
+
 
 if __name__ == "__main__":
     unittest.main()

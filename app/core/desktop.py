@@ -392,7 +392,7 @@ class WindowManager:
         """Mở cửa sổ UI (ưu tiên WebView2, fallback sang Edge/Chrome app mode)."""
         exe_app = os.path.join(self.config.root_dir, "AgyQuota.exe")
         wv2_dll = os.path.join(self.config.base_dir, "webview2", "WebView2Loader.dll")
-        if sys.platform == "win32" and os.path.exists(exe_app) and os.path.exists(wv2_dll) and self.has_webview2():
+        if sys.platform == "win32" and os.environ.get("AGYQUOTA_DEV") != "1" and os.path.exists(exe_app) and os.path.exists(wv2_dll) and self.has_webview2():
             try:
                 self.view_proc = subprocess.Popen([exe_app, "--view", url])
                 return
