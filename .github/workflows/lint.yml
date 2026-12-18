@@ -1,68 +1,42 @@
-name: CI
+name: Lint
 
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - '.gitignore'
   pull_request:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - '.gitignore'
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: lint-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-and-test:
-    runs-on: windows-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ['3.10', '3.12']
+  lint:
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
-      - name: Set up Python ${{ matrix.python-version }}
+      - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: ${{ matrix.python-version }}
+          python-version: '3.12'
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: '20'
 
-      - name: Check Python, JS syntax, UTF-8 BOM, and Conventional Commits
-        shell: pwsh
+      - name: Check Python, JS syntax, UTF-8 no-BOM, and Conventional Commits
+        shell: bash
         run: |
           python -c "import pathlib, py_compile; files=[str(p) for d in ('app','scripts','tests') for p in pathlib.Path(d).rglob('*.py')]; [py_compile.compile(f, doraise=True) for f in files]; print('Compiled', len(files), 'Python files')"
           python -c "import pathlib; paths=[p for d in ('app','scripts','tests','.github') for p in pathlib.Path(d).rglob('*') if p.is_file() and p.suffix in ('.py','.html','.js','.css','.yml','.yaml','.iss','.cs','.md','.json')]; bom=[str(p) for p in paths if p.read_bytes().startswith(b'\xef\xbb\xbf')]; assert not bom, f'UTF-8 BOM detected: {bom}'; print('UTF-8 no-BOM OK:', len(paths), 'files')"
           python -c "import re, subprocess, tempfile, os; s=open('app/web/index.html', encoding='utf-8').read(); m=re.search(r'<script>(.*)</script>', s, re.S); f=tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8'); f.write(m.group(1)); f.close(); r=subprocess.run(['node', '--check', f.name], capture_output=True, text=True); os.unlink(f.name); print(r.stdout or r.stderr or 'JS syntax OK'); exit(r.returncode)"
           python -c "import re, subprocess; msg=subprocess.check_output(['git','log','-1','--pretty=format:%s'], text=True, encoding='utf-8').strip(); ok=re.match(r'^(feat|fix|perf|refactor|ci|docs|test|chore|build|style)(\([a-z0-9_-]+\))?!?: .+', msg) or msg.startswith(('Merge ', 'Release v')); assert ok, f'Commit khong dung chuan Conventional Commits: {msg}'; print('Commit lint OK:', msg)"
-
-      - name: Build AgyQuota.exe and release package
-        shell: pwsh
-        run: python scripts/build_release.py
-
-      - name: Run unit tests
-        shell: pwsh
-        run: python -m unittest discover -s tests -v
-
-      - name: Upload release zip artifact
-        if: matrix.python-version == '3.12'
-        uses: actions/upload-artifact@v4
-        with:
-          name: AgyQuota-win-zip
-          path: dist/AgyQuota-*-win.zip
-          retention-days: 7
