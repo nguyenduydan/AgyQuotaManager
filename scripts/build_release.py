@@ -25,7 +25,6 @@ RELEASE_FILES = (
     "AgyQuota.exe",
     "README.md",
     os.path.join("app", "agyquota.py"),
-    os.path.join("app", "web", "index.html"),
     os.path.join("app", "webview2", "Microsoft.Web.WebView2.Core.dll"),
     os.path.join("app", "webview2", "Microsoft.Web.WebView2.WinForms.dll"),
     os.path.join("app", "webview2", "WebView2Loader.dll"),
@@ -33,13 +32,20 @@ RELEASE_FILES = (
 
 
 def release_files(root=BASE):
+    web_dir = os.path.join(root, "app", "web")
+    web_files = []
+    if os.path.isdir(web_dir):
+        for cur, _dirs, names in os.walk(web_dir):
+            for name in names:
+                if os.path.splitext(name)[1].lower() in (".html", ".css", ".js", ".svg"):
+                    web_files.append(os.path.relpath(os.path.join(cur, name), root))
     core_dir = os.path.join(root, "app", "core")
     core_py = sorted(
         os.path.join("app", "core", name)
         for name in os.listdir(core_dir)
         if name.endswith(".py")
     ) if os.path.isdir(core_dir) else []
-    return list(RELEASE_FILES) + core_py
+    return list(RELEASE_FILES) + sorted(web_files) + core_py
 
 
 def ensure_webview2():

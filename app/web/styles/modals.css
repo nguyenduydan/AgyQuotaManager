@@ -1,0 +1,487 @@
+/* Dialogs, settings, login, tooltip & toasts */
+dialog {
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--card);
+  color: var(--text);
+  padding: 22px;
+  width: min(380px, calc(100vw - 24px));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+#settingsDlg {
+  width: min(440px, calc(100vw - 24px));
+}
+
+dialog[open] {
+  animation: pop var(--t-med) var(--ease);
+}
+
+dialog::backdrop {
+  background: rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(3px);
+  animation: fade-opacity var(--t-med) var(--ease);
+}
+
+dialog h3 {
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+
+dialog .sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+dialog label {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin: 14px 0 5px;
+}
+
+dialog input {
+  width: 100%;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+dialog input:focus {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+}
+
+dialog .row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+dialog .hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 12px;
+  line-height: 1.5;
+}
+
+dialog .err {
+  font-size: 12px;
+  color: var(--bad);
+  margin-top: 8px;
+  min-height: 16px;
+}
+
+dialog .act {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+#sWarn {
+  width: 100%;
+}
+
+#sWarn button {
+  flex: 1;
+  text-align: center;
+}
+
+.warnbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  color: var(--text);
+  border-radius: 14px;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.warnbar b {
+  color: var(--warn);
+}
+
+.warnbar .wact {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.tbig {
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.5px;
+  line-height: 1.1;
+  margin: 4px 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tbig small {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.tsub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+/* Settings rows & toggle switch */
+.srow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.srow:last-of-type {
+  border-bottom: 0;
+}
+
+.srow .st {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.srow .sd {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.sw {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  flex: none;
+  margin: 0;
+}
+
+.sw input {
+  position: absolute;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  cursor: pointer;
+  z-index: 2;
+}
+
+.sw span {
+  position: absolute;
+  inset: 0;
+  background: var(--track);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  transition: background var(--t-fast) var(--ease), border-color var(--t-fast) var(--ease);
+}
+
+.sw span::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform var(--t-med) var(--ease), background var(--t-fast) var(--ease);
+}
+
+.sw input:checked + span {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--accent);
+}
+
+.sw input:checked + span::after {
+  transform: translateX(18px);
+  background: var(--accent);
+}
+
+.sw input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.hlist {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+  max-height: 140px;
+  overflow: auto;
+}
+
+.hitem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 12.5px;
+}
+
+.hitem span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Login dialog helpers */
+.linkbox {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.linkbox input {
+  flex: 1;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.lstate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.okmark {
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 4px;
+  display: block;
+}
+
+.okmark circle {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 3;
+  stroke-dasharray: 140;
+  stroke-dashoffset: 140;
+  animation: draw 0.6s var(--ease) forwards;
+}
+
+.okmark path {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 40;
+  stroke-dashoffset: 40;
+  animation: draw 0.4s 0.45s var(--ease) forwards;
+}
+
+@keyframes draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.lokcard {
+  margin-top: 14px;
+  padding: 18px 16px;
+  border-radius: 14px;
+  background: var(--card2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.lokmail {
+  font-size: 15px;
+  font-weight: 650;
+  word-break: break-all;
+}
+
+.loksub {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+#login .seg {
+  margin-top: 14px;
+  width: 100%;
+}
+
+#login .seg button {
+  flex: 1;
+}
+
+/* Tooltip & Dynamic Island toasts */
+#tip {
+  position: fixed;
+  pointer-events: none;
+  background: #0d0e10;
+  color: #e8e9ec;
+  border: 1px solid #33343a;
+  border-radius: 9px;
+  padding: 7px 10px;
+  font-size: 12px;
+  z-index: 20;
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+#toasts {
+  position: fixed;
+  inset: auto;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 0;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  overflow: visible;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  z-index: 80;
+  pointer-events: none;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+}
+
+#toasts:not(:popover-open) {
+  display: none;
+}
+
+.toast {
+  pointer-events: auto;
+  background: #090a0d;
+  color: #f4f5f7;
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  border-radius: 999px;
+  padding: 8px 14px 8px 10px;
+  min-height: 38px;
+  max-width: min(460px, calc(100vw - 24px));
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48), 0 2px 8px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  transform-origin: top center;
+  animation: islandin var(--t-med) var(--ease-spring);
+}
+
+[data-theme="light"] .toast {
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.22), 0 2px 6px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+
+.toast.out {
+  animation: islandout var(--t-fast) var(--ease) forwards;
+  pointer-events: none;
+}
+
+.toast .ti {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex: none;
+  background: rgba(56, 189, 248, 0.18);
+  color: var(--accent);
+}
+
+.toast.ok .ti {
+  background: rgba(34, 197, 94, 0.18);
+  color: var(--ok);
+}
+
+.toast.bad .ti {
+  background: rgba(239, 68, 68, 0.2);
+  color: var(--bad);
+}
+
+.toast .ti svg {
+  width: 12px;
+  height: 12px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.toast .tm {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.toast button {
+  border: 0;
+  background: rgba(56, 189, 248, 0.16);
+  color: var(--accent);
+  font-weight: 600;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  flex: none;
+  transition: background var(--t-fast) var(--ease), transform var(--t-fast) var(--ease);
+}
+
+.toast button:hover {
+  background: rgba(56, 189, 248, 0.28);
+}
+
+.toast button:active {
+  transform: scale(0.95);
+}
+
+@keyframes islandin {
+  0% {
+    opacity: 0;
+    transform: translateY(-14px) scale(0.55, 0.65);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes islandout {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.6, 0.7);
+  }
+}

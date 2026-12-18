@@ -225,6 +225,9 @@ class AppSettingsAndRelease(unittest.TestCase):
         self.assertEqual(names, expected)
         self.assertIn("app/core/__init__.py", names)
         self.assertIn("app/core/config.py", names)
+        self.assertIn("app/web/index.html", names)
+        self.assertIn("app/web/styles/tokens.css", names)
+        self.assertIn("app/web/js/main.js", names)
         self.assertEqual(exe_hdr, b"MZ")
         self.assertFalse(any(n.startswith(("data/", "log/")) for n in names))
 
@@ -1203,8 +1206,29 @@ class TestQuotaHttpServer(unittest.TestCase):
         code, html = self._raw_req("GET", "/")
         self.assertEqual(code, 200)
         self.assertIn(b'<meta name="agy-token" content="tok-secret-123">', html)
+        self.assertIn(b'<meta name="agy-dev" content="">', html)
+        with mock.patch.dict(os.environ, {"AGYQUOTA_DEV": "1"}):
+            dev_code, dev_html = self._raw_req("GET", "/")
+        self.assertEqual(dev_code, 200)
+        self.assertIn(b'<meta name="agy-dev" content="1">', dev_html)
         bad_code, _ = self._raw_req("GET", "/api/ping", headers={"Host": "evil.com:80"})
         self.assertEqual(bad_code, 403)
+
+    def test_serves_web_assets_and_blocks_traversal(self):
+        c1, css = self._raw_req("GET", "/styles/tokens.css")
+        self.assertEqual(c1, 200)
+        self.assertIn(b"--accent:", css)
+        c2, js = self._raw_req("GET", "/js/main.js")
+        self.assertEqual(c2, 200)
+        self.assertIn(b"loadAccountList", js)
+        for bad_path in (
+            "/js/../../app/agyquota.py",
+            "/styles/%2e%2e/index.html",
+            "/js/nonexistent.js",
+            "/styles/tokens.txt",
+        ):
+            code, _ = self._raw_req("GET", bad_path)
+            self.assertEqual(code, 404, bad_path)
 
     def test_post_requires_token_and_validates_content_length(self):
         c1, _ = self._raw_req("POST", "/api/rescan", headers={"Content-Type": "application/json"}, body=b"{}")
@@ -1247,6 +1271,24 @@ class TestQuotaHttpServer(unittest.TestCase):
         for call in p_open.call_args_list:
             self.assertNotIn("--view", call.args[0])
         self.assertTrue(p_open.called or wb_open.called)
+
+    def test_git_hook_commit_message_validation(self):
+        sys.path.insert(0, os.path.join(ROOT, "scripts"))
+        import git_hook_check
+
+        for valid in (
+            "feat(ui): thêm hiệu ứng mượt",
+            "fix: sửa lỗi switch",
+            "chore(agents)!: cập nhật rules",
+            "Merge branch 'main'",
+            "Release v1.8.1",
+        ):
+            ok, _ = git_hook_check.validate_commit_message(valid)
+            self.assertTrue(ok, valid)
+
+        for invalid in ("", "# comment only\n", "update code", "Feat(ui): viết hoa"):
+            ok, _ = git_hook_check.validate_commit_message(invalid)
+            self.assertFalse(ok, invalid)
 
 
 if __name__ == "__main__":

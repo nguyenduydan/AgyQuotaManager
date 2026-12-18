@@ -134,6 +134,12 @@ python scripts/build_release.py
 ```
 Lệnh trên sẽ biên dịch `AgyQuota.exe` từ `scripts/launcher.cs` và xuất gói zip sạch (không kèm `data/`) tại `dist/AgyQuota-v<version>-win.zip`. *(Nếu chạy từ mã nguồn clone lần đầu, chạy lệnh này để tạo `AgyQuota.exe` hoặc mở trực tiếp `python app/agyquota.py`.)*
 
+### Kích hoạt Git Hooks giám sát commit
+```bash
+git config core.hooksPath .githooks
+```
+Tự động kiểm tra UTF-8 không BOM, cú pháp Python/ES Module, rules diff (`pre-commit`) và chuẩn Conventional Commits (`commit-msg`) trước mỗi lần commit.
+
 ### Quy trình phát hành phiên bản mới
 - Dự án tuân thủ **Conventional Commits** (chi tiết xem tại [AGENTS.md](AGENTS.md) và lịch sử tại [CHANGELOG.md](CHANGELOG.md)).
 - Chạy phát hành tự động qua GitHub **Actions → Release → Run workflow**: tự động tăng SemVer, sinh `CHANGELOG.md` bằng **`git-cliff`** (`cliff.toml`), kiểm tra cú pháp Python/JS + UTF-8 BOM, build `.exe`/`.zip`/`Setup.exe`, chạy toàn bộ `unittest`, tạo **SLSA Build Provenance Attestation** và phát hành **Immutable Release**. Hoặc chạy tăng version từ local:

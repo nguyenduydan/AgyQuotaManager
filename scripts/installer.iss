@@ -34,7 +34,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "..\AgyQuota.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\app\agyquota.py"; DestDir: "{app}\app"; Flags: ignoreversion
-Source: "..\app\web\index.html"; DestDir: "{app}\app\web"; Flags: ignoreversion
+Source: "..\app\web\*"; DestDir: "{app}\app\web"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\app\core\*.py"; DestDir: "{app}\app\core"; Flags: ignoreversion
 Source: "..\app\webview2\Microsoft.Web.WebView2.Core.dll"; DestDir: "{app}\app\webview2"; Flags: ignoreversion
 Source: "..\app\webview2\Microsoft.Web.WebView2.WinForms.dll"; DestDir: "{app}\app\webview2"; Flags: ignoreversion

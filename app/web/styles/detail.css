@@ -1,0 +1,509 @@
+/* Account detail view */
+.dhead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+  flex-wrap: wrap;
+}
+
+.dhead .who {
+  flex: 1;
+  min-width: 0;
+}
+
+.dhead .who .n {
+  font-weight: 700;
+  font-size: 18px;
+}
+
+.panel {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+  margin-bottom: 16px;
+  animation: rise var(--t-slow) var(--ease) both;
+}
+
+.panel.ov {
+  overflow: visible;
+}
+
+.panel + .panel {
+  animation-delay: 80ms;
+}
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.kpis > div {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.kpis > div + div {
+  border-left: 1px solid var(--line);
+}
+
+.kpis .l {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.kpis .v {
+  font-size: 25px;
+  font-weight: 650;
+  letter-spacing: -0.4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpis.small .v {
+  font-size: 15px;
+}
+
+.kpis.small > div {
+  background: var(--card2);
+}
+
+/* Quota bars & detail quota panel */
+.qgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 2px 0;
+}
+
+.qg {
+  background: var(--card2);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.qg .qn {
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.qg .qn-l {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.qg .qn-l::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent2);
+}
+
+.qg.gem .qn-l::before {
+  background: var(--accent);
+}
+
+.qg .qn span.qago {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.qbs {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.qb {
+  display: grid;
+  grid-template-columns: 48px 1fr 44px;
+  gap: 8px;
+  align-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.qb b {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.qb-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bar {
+  height: 6px;
+  border-radius: 4px;
+  background: var(--track);
+  overflow: hidden;
+}
+
+.bar > div {
+  height: 100%;
+  width: var(--p);
+  border-radius: 4px;
+  transition: width var(--t-fill) var(--ease), background var(--t-slow) var(--ease);
+}
+
+.acc.enter .bar > div,
+#qpanel .bar > div {
+  animation: fillbar var(--t-fill) var(--ease) both;
+}
+
+@keyframes fillbar {
+  from {
+    width: 0;
+  }
+}
+
+.qload {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  padding: 4px 0;
+}
+
+#qpanel {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+  border-bottom: 1px solid var(--line);
+}
+
+#qpanel > div {
+  padding: 14px 18px;
+}
+
+#qpanel > div + div {
+  border-left: 1px solid var(--line);
+}
+
+#qpanel .gn {
+  font-weight: 600;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+
+#qpanel .gn span {
+  font-size: 11.5px;
+  color: var(--muted);
+  font-weight: 400;
+}
+
+#qpanel .qb {
+  grid-template-columns: 54px 1fr 44px;
+  font-size: inherit;
+  margin-bottom: 6px;
+}
+
+#qpanel .bar {
+  height: 8px;
+}
+
+#qpanel .rs {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin: -2px 0 8px 62px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.qmsg {
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.spinner {
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--line);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+  flex: none;
+}
+
+/* Usage chart */
+.chart {
+  padding: 14px 18px 8px;
+}
+
+.chart .l {
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+
+svg text {
+  fill: var(--muted);
+  font-size: 10.5px;
+}
+
+.chart rect.b {
+  fill: url(#barg);
+  transform-box: fill-box;
+  transform-origin: bottom;
+}
+
+.chart.grow rect.b {
+  animation: grow var(--t-fill) var(--ease) both;
+}
+
+@keyframes grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+
+.chart rect.hit:hover + rect,
+.chart rect.b.hov {
+  filter: brightness(1.25);
+}
+
+/* Tabs, tables & pagination */
+.tabs {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  border: 0;
+  background: none;
+  padding: 12px 8px;
+  cursor: pointer;
+  color: var(--muted);
+  font-weight: 500;
+  transition: color var(--t-fast) var(--ease);
+}
+
+.tabs button.on {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.tabs .n {
+  font-size: 11px;
+  background: var(--track);
+  padding: 1px 6px;
+  border-radius: 5px;
+  margin-left: 5px;
+}
+
+.tabs .ul {
+  position: absolute;
+  bottom: -1px;
+  height: 2px;
+  background: var(--accent);
+  border-radius: 2px;
+  transition: left var(--t-med) var(--ease), width var(--t-med) var(--ease);
+}
+
+#tbl {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+th {
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: left;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+}
+
+td {
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+  transition: background var(--t-fast) var(--ease);
+}
+
+td.r,
+th.r {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+td.t {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+}
+
+tbody.fade tr {
+  animation: fadein var(--t-med) var(--ease) both;
+}
+
+tr:hover td {
+  background: var(--hover);
+}
+
+.mono {
+  font-family: Consolas, ui-monospace, monospace;
+  font-size: 12px;
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  font-size: 12.5px;
+  color: var(--muted);
+  background: var(--card2);
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 16px 16px;
+}
+
+.foot:empty {
+  display: none;
+}
+
+.foot-l,
+.pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.pager {
+  gap: 6px;
+}
+
+.foot-l b {
+  color: var(--text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.fsep {
+  width: 1px;
+  height: 16px;
+  background: var(--line);
+}
+
+.pager .btn.icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+}
+
+.pager .btn.icon.nxt svg {
+  transform: rotate(180deg);
+}
+
+.pgbox {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 10px 0 4px;
+  gap: 3px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--bg);
+  font-variant-numeric: tabular-nums;
+  transition: border-color var(--t-fast) var(--ease), box-shadow var(--t-fast) var(--ease);
+}
+
+.pgbox:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+}
+
+.pgbox input {
+  width: 36px;
+  border: 0;
+  background: none;
+  outline: 0;
+  text-align: center;
+  color: var(--text);
+  font-weight: 600;
+  font-size: 12.5px;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.empty {
+  color: var(--muted);
+  text-align: center;
+  padding: 40px 0;
+}
+
+@media (max-width: 800px) {
+  .kpis {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .kpis > div:nth-child(3) {
+    border-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  #qpanel > div + div {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+  .dhead {
+    gap: 8px;
+  }
+  .dhead .who {
+    flex: 1 1 100%;
+  }
+  .kpis > div {
+    padding: 12px 14px;
+  }
+  .kpis .v {
+    font-size: 20px;
+  }
+  .foot {
+    justify-content: space-between;
+  }
+}

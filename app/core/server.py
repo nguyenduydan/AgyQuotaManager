@@ -6,7 +6,7 @@ import os
 import sys
 import time
 from typing import Any
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from core.config import UPDATE_RELEASES_URL
 from core.desktop import ensure_icon
@@ -52,6 +52,30 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
         port = self.server.app.port
         return self.headers.get("Host") in (f"127.0.0.1:{port}", f"localhost:{port}")
 
+    WEB_ASSET_TYPES = {
+        ".css": "text/css; charset=utf-8",
+        ".js": "text/javascript; charset=utf-8",
+        ".svg": "image/svg+xml",
+    }
+
+    def _serve_web_asset(self, url_path: str) -> None:
+        raw_path = unquote(url_path).lstrip("/")
+        if not raw_path or "\\" in raw_path:
+            return self._send(404, {"error": "not found"})
+        parts = raw_path.split("/")
+        if any(p in ("", ".", "..") for p in parts):
+            return self._send(404, {"error": "not found"})
+        ext = os.path.splitext(parts[-1])[1].lower()
+        content_type = self.WEB_ASSET_TYPES.get(ext)
+        if not content_type:
+            return self._send(404, {"error": "not found"})
+        web_root = os.path.realpath(os.path.join(self.server.app.config.base_dir, "web"))
+        target = os.path.realpath(os.path.join(web_root, *parts))
+        if os.path.commonpath([web_root, target]) != web_root or not os.path.isfile(target):
+            return self._send(404, {"error": "not found"})
+        with open(target, "rb") as f:
+            return self._send(200, f.read(), content_type)
+
     def do_GET(self) -> None:
         if not self._host_ok():
             return self._send(403, {"error": "forbidden"})
@@ -69,7 +93,15 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
                         f'<meta name="agy-token" content="{getattr(app, "api_token", "")}">'.encode("ascii"),
                         1,
                     )
+                    if os.environ.get("AGYQUOTA_DEV") == "1":
+                        html = html.replace(
+                            b'<meta name="agy-dev" content="">',
+                            b'<meta name="agy-dev" content="1">',
+                            1,
+                        )
                     return self._send(200, html, "text/html; charset=utf-8")
+            if u.path.startswith(("/styles/", "/js/")):
+                return self._serve_web_asset(u.path)
             if u.path == "/favicon.ico":
                 with open(ensure_icon(app.config.app_icon_path), "rb") as f:
                     return self._send(200, f.read(), "image/x-icon")

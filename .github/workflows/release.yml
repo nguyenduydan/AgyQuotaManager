@@ -81,7 +81,7 @@ jobs:
         run: |
           python -c "import pathlib, py_compile; files=[str(p) for d in ('app','scripts','tests') for p in pathlib.Path(d).rglob('*.py')]; [py_compile.compile(f, doraise=True) for f in files]; print('Compiled', len(files), 'Python files')"
           python -c "import pathlib; paths=[p for d in ('app','scripts','tests','.github') for p in pathlib.Path(d).rglob('*') if p.is_file() and p.suffix in ('.py','.html','.js','.css','.yml','.yaml','.iss','.cs','.md','.json')]; bom=[str(p) for p in paths if p.read_bytes().startswith(b'\xef\xbb\xbf')]; assert not bom, f'UTF-8 BOM detected: {bom}'"
-          python -c "import re, subprocess, tempfile, os; s=open('app/web/index.html', encoding='utf-8').read(); m=re.search(r'<script>(.*)</script>', s, re.S); f=tempfile.NamedTemporaryFile('w', suffix='.js', delete=False, encoding='utf-8'); f.write(m.group(1)); f.close(); r=subprocess.run(['node', '--check', f.name], capture_output=True, text=True); os.unlink(f.name); print(r.stdout or r.stderr or 'JS syntax OK'); exit(r.returncode)"
+          python -c "import pathlib, subprocess; files=sorted(pathlib.Path('app/web/js').rglob('*.js')); [subprocess.run(['node', '--input-type=module', '--check'], input=p.read_bytes(), check=True) for p in files]; print('JS syntax OK:', len(files), 'files')"
 
       - name: Build AgyQuota.exe, zip, and Windows installer
         shell: pwsh
