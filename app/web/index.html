@@ -1109,7 +1109,8 @@ function openDlg(a){
   editing=a;const f=$('#form');f.reset();$('#dlgErr').textContent='';
   $('#dlgTitle').textContent='Cài đặt tài khoản';$('#dlgSub').textContent=a.email;f.alias.value=a.alias;
   $('#logout').hidden=!a.logged_in;$('#relogin').hidden=a.logged_in||a.shared;
-  $('#dlgHint').textContent=a.logged_in?`Đã đăng nhập trong app${a.quota?' · quota cập nhật '+ago(a.quota.fetched):''}. Quota tự cập nhật mỗi 5 phút.`:
+  const rm=(S.st&&S.st.refresh_minutes)??5,rmTxt=rm?`Quota tự cập nhật mỗi ${rm} phút.`:'Tự động cập nhật quota đang tắt.';
+  $('#dlgHint').textContent=a.logged_in?`Đã đăng nhập trong app${a.quota?' · quota cập nhật '+ago(a.quota.fetched):''}. ${rmTxt}`:
     a.shared?'Tài khoản này đang đăng nhập trong Antigravity nên app lấy quota trực tiếp.':'Chưa đăng nhập: chỉ có thống kê sử dụng từ log, chưa có quota thật.';
   $('#dlg').showModal();f.alias.focus();
 }
@@ -1495,7 +1496,7 @@ function openCtx(x,y,items){
 }
 document.addEventListener('contextmenu',e=>{
   if(e.target.closest('input,textarea,[contenteditable]'))return;
-  e.preventDefault();autoMenu(false);sizeMenu(false);
+  e.preventDefault();autoMenu(false);sizeMenu(false);rsMenu(false);listSizeMenu(false);
   const items=[],sel=window.getSelection().toString().trim();
   if(sel)items.push({label:'Sao chép',fn:()=>navigator.clipboard.writeText(sel).then(()=>toast('Đã sao chép'))},{sep:true});
   const card=e.target.closest('.acc'),a=card?S.accounts.find(x=>x.email===card.dataset.email):null;
@@ -1519,7 +1520,7 @@ document.addEventListener('contextmenu',e=>{
       if(acc().email)items.push({label:'Cài đặt tài khoản',icon:'i-gear',fn:()=>openDlg(acc())});
       items.push({sep:true});
     }else{
-      items.push({label:`Chuyển giao diện ${S.view==='focus'?'Gọn':'Tập trung'}`,fn:()=>setView(S.view==='focus'?'classic':'focus',true)});
+      items.push({label:`Chuyển giao diện ${S.view==='1'?'Gọn':'Tập trung'}`,fn:()=>setView(S.view==='1'?'4':'1',true)});
       items.push({label:'Thêm tài khoản',icon:'i-plus',fn:()=>openLogin()},{sep:true});
     }
     items.push({label:'Làm mới ngay',icon:'i-refresh',fn:()=>$('#refresh').click()});
