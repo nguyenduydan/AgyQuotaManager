@@ -44,6 +44,7 @@ class AgyQuotaApp:
         self.scanner = LogScanner(self.db, self.logger, on_trim=self.metrics.trim_memory)
         self.windows = WindowManager(self.config, self.settings, self.logger)
         self.port = self.config.port
+        self.api_token: str = os.urandom(24).hex()
         self.last_ping = 0.0
 
         self.quota = QuotaService(
@@ -165,7 +166,7 @@ class AgyQuotaApp:
                 elif self.windows.window_seen:
                     self.windows.window_seen = False
                     if not close_to_tray:
-                        self.tray.remove()
+                        self.shutdown()
                         os._exit(0)
                     self.metrics.trim_memory()
                 continue
@@ -173,6 +174,7 @@ class AgyQuotaApp:
                 self.last_ping = now
             last = now
             if self.last_ping and now - self.last_ping > 45:
+                self.shutdown()
                 os._exit(0)
 
     def run(self, argv: Optional[list[str]] = None) -> None:

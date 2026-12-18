@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="agy-token" content="">
 <title>Agy Quota</title>
 <link rel="icon" type="image/x-icon" href="/favicon.ico">
 <style>
@@ -604,7 +605,7 @@ dialog .act{display:flex;gap:8px;margin-top:16px}
 <div id="tip"></div><div id="toasts" popover="manual"></div><div class="menu ctx" id="ctx" role="menu" hidden></div>
 
 <script>
-const $=s=>document.querySelector(s),tz=-new Date().getTimezoneOffset();
+const $=s=>document.querySelector(s),tz=-new Date().getTimezoneOffset(),API_TOKEN=$('meta[name="agy-token"]')?.content||'';
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=n=>(n=n||0)>=1e9?(n/1e9).toFixed(2)+'B':n>=1e6?(n/1e6).toFixed(2)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(Math.round(n));
 const ax=n=>n>=1e6?+(n/1e6).toFixed(1)+'M':n>=1e3?+(n/1e3).toFixed(1)+'K':String(n);
@@ -644,11 +645,10 @@ async function retry(){
 }
 function goOnline(){
   if(!NET.off)return;NET.off=false;clearTimeout(NET.timer);clearInterval(NET.tick);
-  const o=$('#offline');o.classList.add('out');setTimeout(()=>{o.hidden=true;o.classList.remove('out')},350);
-  toast('Đã kết nối lại');loadList();if(S.cur!==null)loadDetail(true).catch(()=>{});
+  location.reload();
 }
 $('#oRetry').onclick=()=>retry();
-const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})});
+const post=(p,b)=>api(p,{method:'POST',headers:{'Content-Type':'application/json','X-Agy-Token':API_TOKEN},body:JSON.stringify(b||{})});
 const nameOf=a=>a.alias||(a.email?a.email.split('@')[0]:'Chưa xác định');
 const COLS=['1','2','4','6'];
 const normView=v=>{const s=String(v||'');if(s==='focus')return '1';if(s==='classic')return '4';if(s==='10'||s==='list')return 'list';if(s==='tank')return 'tank';return COLS.includes(s)?s:'4'};

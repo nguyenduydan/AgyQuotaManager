@@ -127,27 +127,54 @@ def extract_update_zip(zip_path: str, staging_dir: str) -> None:
 
 
 def apply_staged_files(staging_dir: str, root_dir: str, retries: int = 15, delay: float = 0.3) -> None:
-    """Sao chép các file đã giải nén vào thư mục gốc, bảo toàn data/ và log/."""
+    """Sao chép các file đã giải nén vào thư mục gốc, bảo toàn data/ và log/, tự rollback nếu lỗi."""
     abs_stage = os.path.abspath(staging_dir)
     abs_root = os.path.abspath(root_dir)
-    for cur, _, files in os.walk(abs_stage):
-        rel_dir = os.path.relpath(cur, abs_stage)
-        top = "" if rel_dir == "." else rel_dir.split(os.sep)[0].lower()
-        if top in ("data", "log"):
-            continue
-        for name in files:
-            src = os.path.join(cur, name)
-            rel_file = name if rel_dir == "." else os.path.join(rel_dir, name)
-            dst = os.path.join(abs_root, rel_file)
-            os.makedirs(os.path.dirname(dst), exist_ok=True)
-            for attempt in range(retries):
-                try:
-                    shutil.copy2(src, dst)
-                    break
-                except (PermissionError, OSError):
-                    if attempt == retries - 1:
-                        raise
-                    time.sleep(delay)
+    bak_dir = tempfile.mkdtemp(prefix="agyquota-bak-")
+    backed_up: list[tuple[str, str]] = []
+    created_new: list[str] = []
+    try:
+        for cur, _, files in os.walk(abs_stage):
+            rel_dir = os.path.relpath(cur, abs_stage)
+            top = "" if rel_dir == "." else rel_dir.split(os.sep)[0].lower()
+            if top in ("data", "log"):
+                continue
+            for name in files:
+                src = os.path.join(cur, name)
+                rel_file = name if rel_dir == "." else os.path.join(rel_dir, name)
+                dst = os.path.join(abs_root, rel_file)
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                if os.path.exists(dst):
+                    bak = os.path.join(bak_dir, rel_file)
+                    os.makedirs(os.path.dirname(bak), exist_ok=True)
+                    shutil.copy2(dst, bak)
+                    backed_up.append((bak, dst))
+                else:
+                    created_new.append(dst)
+                for attempt in range(retries):
+                    try:
+                        shutil.copy2(src, dst)
+                        break
+                    except (PermissionError, OSError):
+                        if attempt == retries - 1:
+                            raise
+                        time.sleep(delay)
+    except Exception:
+        for p in created_new:
+            try:
+                if os.path.exists(p):
+                    os.unlink(p)
+            except OSError:
+                pass
+        for bak, dst in backed_up:
+            try:
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(bak, dst)
+            except OSError:
+                pass
+        raise
+    finally:
+        shutil.rmtree(bak_dir, ignore_errors=True)
 
 
 class UpdateService:
@@ -305,10 +332,13 @@ class UpdateService:
             if should_auto:
                 self.start()
         except Exception as e:
-            if isinstance(e, urllib.error.HTTPError) and e.code == 304:
-                with self._lock:
-                    self.state["checked"] = time.time()
-                return self.get_status()
+            if isinstance(e, urllib.error.HTTPError):
+                code = e.code
+                e.close()
+                if code == 304:
+                    with self._lock:
+                        self.state["checked"] = time.time()
+                    return self.get_status()
             self.logger.write(f"check_update: {e}")
             with self._lock:
                 if manual:
@@ -354,6 +384,9 @@ else:
             break
 
 failed_msg = None
+bak_dir = os.path.join(os.path.dirname(stage), "backup")
+backed_up = []
+written_new = []
 try:
     for cur, _, files in os.walk(stage):
         rel_dir = os.path.relpath(cur, stage)
@@ -365,6 +398,13 @@ try:
             rel_file = name if rel_dir == "." else os.path.join(rel_dir, name)
             dst = os.path.join(root, rel_file)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
+            if os.path.exists(dst):
+                bak = os.path.join(bak_dir, rel_file)
+                os.makedirs(os.path.dirname(bak), exist_ok=True)
+                shutil.copy2(dst, bak)
+                backed_up.append((bak, dst))
+            else:
+                written_new.append(dst)
             copied = False
             last_exc = None
             for attempt in range(20):
@@ -379,6 +419,18 @@ try:
                 failed_msg = f"Không thể cập nhật {rel_file} (file đang được tiến trình khác sử dụng)"
                 raise last_exc
 except Exception as exc:
+    for p in written_new:
+        try:
+            if os.path.exists(p):
+                os.unlink(p)
+        except OSError:
+            pass
+    for bak, dst in backed_up:
+        try:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            shutil.copy2(bak, dst)
+        except OSError:
+            pass
     if not failed_msg:
         failed_msg = f"Lỗi cập nhật: {exc}"
     try:
@@ -430,6 +482,11 @@ subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, c
                 target_ver = self.state.get("latest") or ""
             if not is_trusted_update_url(asset_url):
                 raise ValueError("Nguồn tải bản cập nhật không hợp lệ")
+            try:
+                with tempfile.NamedTemporaryFile(dir=self.config.root_dir, prefix=".agy-write-", delete=True):
+                    pass
+            except OSError:
+                raise ValueError("Không có quyền ghi vào thư mục cài đặt — hãy cập nhật bằng bộ cài đặt")
             if not expected_sha256 and checksum_url and is_trusted_update_url(checksum_url) and asset_name:
                 cs_req = urllib.request.Request(checksum_url, headers={"User-Agent": f"AgyQuota/{self.config.app_version}"})
                 with urllib.request.urlopen(cs_req, timeout=15) as cr:
@@ -437,6 +494,8 @@ subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, c
                         raise ValueError("Chuyển hướng tải SHA256SUMS.txt không hợp lệ")
                     cs_text = cr.read(65536).decode("utf-8", errors="replace")
                 expected_sha256 = _parse_sha256sums(cs_text, asset_name)
+            if not expected_sha256:
+                raise ValueError("Bản phát hành thiếu mã kiểm tra SHA-256 — từ chối cập nhật tự động")
             tmp_dir = tempfile.mkdtemp(prefix="agyquota-upd-")
             zip_path = os.path.join(tmp_dir, "update.zip")
             stage_dir = os.path.join(tmp_dir, "stage")
@@ -455,7 +514,7 @@ subprocess.Popen(cmd, cwd=root, stdin=subprocess.DEVNULL, creationflags=flags, c
                         raise ValueError("Gói cập nhật vượt quá kích thước cho phép")
                     h.update(chunk)
                     out.write(chunk)
-            if expected_sha256 and h.hexdigest().lower() != expected_sha256:
+            if h.hexdigest().lower() != expected_sha256:
                 raise ValueError("Mã kiểm tra SHA-256 không khớp — gói cập nhật có thể đã bị thay đổi")
             extract_update_zip(zip_path, stage_dir)
             with self._lock:

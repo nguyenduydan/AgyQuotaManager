@@ -1,5 +1,6 @@
 """HTTP API server phục vụ giao diện web và các endpoint /api/*."""
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
 import json
 import os
 import sys
@@ -63,7 +64,12 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
             email = qs.get("email", "")
             if u.path in ("/", "/index.html"):
                 with open(os.path.join(app.config.base_dir, "web", "index.html"), "rb") as f:
-                    return self._send(200, f.read(), "text/html; charset=utf-8")
+                    html = f.read().replace(
+                        b'<meta name="agy-token" content="">',
+                        f'<meta name="agy-token" content="{getattr(app, "api_token", "")}">'.encode("ascii"),
+                        1,
+                    )
+                    return self._send(200, html, "text/html; charset=utf-8")
             if u.path == "/favicon.ico":
                 with open(ensure_icon(app.config.app_icon_path), "rb") as f:
                     return self._send(200, f.read(), "image/x-icon")
@@ -116,21 +122,24 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         except Exception as e:
             app.logger.write(f"GET {self.path}: {e}", exc=e)
-            return self._send(500, {"error": str(e)})
+            return self._send(500, {"error": "Lỗi máy chủ nội bộ"})
 
     def do_POST(self) -> None:
         app = self.server.app
         origin = self.headers.get("Origin")
+        token = self.headers.get("X-Agy-Token") or ""
+        expected_token = getattr(app, "api_token", "")
         if (
             not self._host_ok()
             or origin not in (None, f"http://127.0.0.1:{app.port}")
             or "application/json" not in (self.headers.get("Content-Type") or "")
+            or (expected_token and not hmac.compare_digest(token, expected_token))
         ):
             return self._send(403, {"error": "forbidden"})
         try:
             path = urlparse(self.path).path
             n = int(self.headers.get("Content-Length", 0))
-            if n > 10_000:
+            if n < 0 or n > 10_000:
                 return self._send(413, {"error": "too large"})
             body = json.loads(self.rfile.read(n) or b"{}")
             if path == "/api/rescan":
@@ -179,4 +188,4 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
             return self._send(400, {"error": str(e)})
         except Exception as e:
             app.logger.write(f"POST {self.path}: {e}", exc=e)
-            return self._send(500, {"error": str(e)})
+            return self._send(500, {"error": "Lỗi máy chủ nội bộ"})

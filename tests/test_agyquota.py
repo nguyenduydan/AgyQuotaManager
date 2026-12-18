@@ -743,7 +743,7 @@ class TestUpdateMechanism(unittest.TestCase):
             "latest": "9.9.9",
             "asset_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/upd.zip",
             "asset_name": "upd.zip",
-            "asset_sha256": "",
+            "asset_sha256": "a" * 64,
             "checksum_url": "",
         })
         with mock.patch("urllib.request.urlopen", return_value=FakeResp(payload, "https://evil.example.com/upd.zip")):
@@ -765,6 +765,51 @@ class TestUpdateMechanism(unittest.TestCase):
             self.updater._run()
         self.assertEqual(self.updater.get_status()["state"], "error")
         self.assertIn("SHA-256", self.updater.get_status()["error"])
+
+        # 3) Thiếu SHA-256 phải từ chối (fail-closed)
+        self.updater.state.update({
+            "state": "downloading",
+            "latest": "9.9.9",
+            "asset_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/upd.zip",
+            "asset_name": "upd.zip",
+            "asset_sha256": "",
+            "checksum_url": "",
+            "error": None,
+        })
+        self.updater._run()
+        self.assertEqual(self.updater.get_status()["state"], "error")
+        self.assertIn("SHA-256", self.updater.get_status()["error"])
+
+    def test_apply_staged_files_rolls_back_on_error(self):
+        root_dir = os.path.join(self.tmp, "rb_root")
+        stage_dir = os.path.join(self.tmp, "rb_stage")
+        os.makedirs(os.path.join(root_dir, "app"), exist_ok=True)
+        os.makedirs(os.path.join(stage_dir, "app", "core"), exist_ok=True)
+        old_file = os.path.join(root_dir, "app", "agyquota.py")
+        new_file = os.path.join(root_dir, "app", "core", "added.py")
+        with open(old_file, "w", encoding="utf-8") as f:
+            f.write("# original")
+        with open(os.path.join(stage_dir, "app", "agyquota.py"), "w", encoding="utf-8") as f:
+            f.write("# overwritten")
+        with open(os.path.join(stage_dir, "app", "core", "added.py"), "w", encoding="utf-8") as f:
+            f.write("# new")
+
+        real_copy = shutil.copy2
+        calls = {"n": 0}
+
+        def _flaky_copy(src, dst, *a, **kw):
+            if os.path.abspath(dst).startswith(os.path.abspath(root_dir)):
+                calls["n"] += 1
+                if calls["n"] == 2:
+                    raise PermissionError("locked")
+            return real_copy(src, dst, *a, **kw)
+
+        with mock.patch("shutil.copy2", side_effect=_flaky_copy):
+            with self.assertRaises(PermissionError):
+                apply_staged_files(stage_dir, root_dir, retries=1, delay=0.0)
+        with open(old_file, encoding="utf-8") as f:
+            self.assertEqual(f.read(), "# original")
+        self.assertFalse(os.path.exists(new_file))
 
     def test_write_checksums(self):
         sample = os.path.join(self.tmp, "AgyQuota-test.zip")
@@ -795,6 +840,7 @@ class TestUpdateMechanism(unittest.TestCase):
             "latest": "9.9.9",
             "available": True,
             "asset_url": "https://github.com/nguyenduydan/AgyQuotaManager/releases/download/v9.9.9/AgyQuota-v9.9.9-win.zip",
+            "asset_sha256": "a" * 64,
         })
         with mock.patch.object(urllib.request, "urlopen", side_effect=OSError("network down")):
             self.updater._run()
@@ -1050,6 +1096,96 @@ class TestUpdateMechanism(unittest.TestCase):
         self.assertEqual(st1["state"], "up_to_date")
         self.assertEqual(st2["state"], "up_to_date")
         self.assertEqual(seen_headers[1].get("If-none-match"), '"abc123"')
+
+
+class TestQuotaHttpServer(unittest.TestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from core.server import QuotaHttpServer, QuotaRequestHandler
+
+        self.tmp = tempfile.mkdtemp()
+        self.logged = []
+        self.refreshed = 0
+        self.fail_accounts = False
+
+        def _accounts(*_a):
+            if self.fail_accounts:
+                raise RuntimeError("secret internal path C:\\Users\\leak")
+            return []
+
+        app_stub = SimpleNamespace(
+            port=0,
+            api_token="tok-secret-123",
+            last_ping=0.0,
+            config=SimpleNamespace(
+                base_dir=os.path.join(ROOT, "app"),
+                app_icon_path=os.path.join(self.tmp, "app.ico"),
+                app_version=A.APP_VERSION,
+                data_dir=self.tmp,
+            ),
+            logger=SimpleNamespace(write=lambda msg, exc=None: self.logged.append(msg)),
+            scanner=SimpleNamespace(get_status=lambda: {"scanning": False, "done": 0, "total": 0, "last_scan": 1, "errors": 0}),
+            settings=SimpleNamespace(
+                refresh_minutes=lambda: 5,
+                app_prefs=lambda: {},
+                hidden_accounts=lambda: [],
+                load=lambda: {"accounts": {}},
+            ),
+            quota=SimpleNamespace(
+                clock={"last": 1, "next": None, "fetching": False, "done": 0, "total": 0},
+                quota={},
+                shared={"email": None},
+            ),
+            metrics=SimpleNamespace(collect=lambda: None),
+            agy=SimpleNamespace(find_agy=lambda: None),
+            updater=SimpleNamespace(get_status=lambda: {"state": "idle"}),
+            db=SimpleNamespace(accounts=_accounts),
+            trigger_refresh=lambda: setattr(self, "refreshed", self.refreshed + 1),
+        )
+        self.srv = QuotaHttpServer(("127.0.0.1", 0), QuotaRequestHandler, app_stub)
+        app_stub.port = self.srv.server_address[1]
+        self.port = app_stub.port
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _raw_req(self, method, path, headers=None, body=b""):
+        import http.client
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        conn.request(method, path, body=body, headers=headers or {})
+        resp = conn.getresponse()
+        data = resp.read()
+        conn.close()
+        return resp.status, data
+
+    def test_get_injects_api_token_and_validates_host(self):
+        code, html = self._raw_req("GET", "/")
+        self.assertEqual(code, 200)
+        self.assertIn(b'<meta name="agy-token" content="tok-secret-123">', html)
+        bad_code, _ = self._raw_req("GET", "/api/ping", headers={"Host": "evil.com:80"})
+        self.assertEqual(bad_code, 403)
+
+    def test_post_requires_token_and_validates_content_length(self):
+        c1, _ = self._raw_req("POST", "/api/rescan", headers={"Content-Type": "application/json"}, body=b"{}")
+        self.assertEqual(c1, 403)
+        c2, _ = self._raw_req("POST", "/api/rescan", headers={"Content-Type": "application/json", "X-Agy-Token": "wrong"}, body=b"{}")
+        self.assertEqual(c2, 403)
+        c3, _ = self._raw_req("POST", "/api/rescan", headers={"Content-Type": "application/json", "X-Agy-Token": "tok-secret-123"}, body=b"{}")
+        self.assertEqual(c3, 200)
+        self.assertEqual(self.refreshed, 1)
+        c4, _ = self._raw_req("POST", "/api/rescan", headers={"Content-Type": "application/json", "X-Agy-Token": "tok-secret-123", "Content-Length": "-1"})
+        self.assertEqual(c4, 413)
+
+    def test_500_hides_internal_exception_details(self):
+        self.fail_accounts = True
+        code, data = self._raw_req("GET", "/api/accounts?tz=0")
+        self.assertEqual(code, 500)
+        self.assertNotIn(b"secret internal path", data)
+        self.assertIn("Lỗi máy chủ nội bộ".encode("utf-8"), data)
+        self.assertTrue(any("secret internal path" in m for m in self.logged))
 
 
 if __name__ == "__main__":
