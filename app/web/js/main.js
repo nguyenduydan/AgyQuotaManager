@@ -29,6 +29,13 @@ import {
   initAccountDetail,
 } from './components/account-detail.js';
 import {
+  initStatsView,
+  isStatsOpen,
+  loadStatsView,
+  closeStatsView,
+  toggleStatsColumnsMenu,
+} from './components/stats-view.js';
+import {
   openAccountDialog,
   openLoginDialog,
   renderUpdateStatus,
@@ -94,14 +101,18 @@ async function loadAccountList() {
     renderUpcomingResets();
 
     if (appState.ready) {
-      if (appState.selectedEmail === null) {
+      if (isStatsOpen()) {
+        renderAccountList();
+        renderSummaryBar(renderUpdateStatus);
+      } else if (appState.selectedEmail === null) {
         renderAccountList();
         syncViewControls();
+        renderSummaryBar(renderUpdateStatus);
       } else {
         renderAccountList();
         renderDetailHeader();
+        renderSummaryBar(renderUpdateStatus);
       }
-      renderSummaryBar(renderUpdateStatus);
     }
 
     const updState = data.status.update && data.status.update.state;
@@ -196,15 +207,28 @@ initAccountDetail({
   onOpenLogin: (hint) => openLoginDialog(hint, modalHooks),
 });
 
+initStatsView({
+  onBackToList: () => {
+    renderAccountList();
+    renderSummaryBar(renderUpdateStatus);
+    syncViewControls();
+  },
+  onOpenDetail: (email) => openAccountDetail(email),
+});
+
 initHeaderMenus({
   onReloadList: loadAccountList,
-  onOpenDetail: openAccountDetail,
+  onOpenDetail: (email) => {
+    closeStatsView();
+    openAccountDetail(email);
+  },
   onOpenAccountDialog: openAccountDialog,
   onOpenLogin: (hint) => openLoginDialog(hint, modalHooks),
   onSetView: (view, save) => setViewMode(view, save, renderAppSettings),
   onCloseDetailSizeMenu: () => toggleDetailSizeMenu(false),
   onCloseListSizeMenu: () => toggleListSizeMenu(false),
   onCloseColumnsMenu: () => toggleColumnsMenu(false),
+  onCloseStatsColumnsMenu: () => toggleStatsColumnsMenu(false),
 });
 
 // Background timers
@@ -233,6 +257,8 @@ setInterval(() => {
   loadAccountList();
   if (appState.selectedEmail !== null) {
     loadAccountDetail(false).catch(() => {});
+  } else if (isStatsOpen()) {
+    loadStatsView(false).catch(() => {});
   }
 }, 15000);
 
@@ -243,7 +269,9 @@ addEventListener('resize', () => {
   moveSlideIndicator($('#filterSeg'), 'button', '.pill');
   moveSlideIndicator($('#sortSeg'), 'button', '.pill');
   moveSlideIndicator($('#ranges'), 'button', '.pill');
-  moveSlideIndicator($('#tabs'), 'button', '.ul');
+  moveSlideIndicator($('#statsRanges'), 'button', '.pill');
+  moveSlideIndicator($('#statsTabs'), 'button[data-stab]', '.ul');
+  moveSlideIndicator($('#tabs'), 'button[data-tab]', '.ul');
 });
 
 addEventListener(

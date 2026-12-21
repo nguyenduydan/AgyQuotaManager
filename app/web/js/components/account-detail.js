@@ -40,11 +40,11 @@ function formatHitRate(row) {
   return denominator ? ((row.cache_read / denominator) * 100).toFixed(1) + '%' : '—';
 }
 
-function formatModelName(name) {
+export function formatModelName(name) {
   return String(name || '').replace(/^Gemini\s+/i, '');
 }
 
-function renderEffortChip(effort) {
+export function renderEffortChip(effort) {
   const value = String(effort || '').trim();
   if (!value) return '<span style="color:var(--muted)">—</span>';
   const key = value.toLowerCase();
@@ -213,41 +213,57 @@ function updateColumnsCount(tab, visibleKeys) {
   cntEl.textContent = `${shown}/${columns.length}`;
 }
 
+export function buildColumnsMenuHtml(columns, visibleKeys, groups = COLUMN_GROUPS) {
+  const shown = columns.filter((col) => col.fixed || visibleKeys.has(col.key)).length;
+  const allShown = shown === columns.length;
+  const groupsHtml = groups
+    .map((groupName) => {
+      const groupCols = columns.filter((col) => col.group === groupName);
+      if (!groupCols.length) return '';
+      const itemsHtml = groupCols
+        .map((col) => {
+          const isChecked = col.fixed || visibleKeys.has(col.key);
+          const lockTag = col.fixed ? '<span class="col-lock">Khoá</span>' : '';
+          return (
+            `<button type="button" class="col-item${isChecked ? ' on' : ''}${col.fixed ? ' fixed' : ''}" role="menuitemcheckbox" ` +
+            `data-col="${col.key}" aria-checked="${isChecked}"${col.fixed ? ' disabled' : ''}>` +
+            `<span class="col-chk" aria-hidden="true"><svg><use href="#i-check"/></svg></span>` +
+            `<span class="col-lbl">${escapeHtml(col.label)}</span>${lockTag}</button>`
+          );
+        })
+        .join('');
+      return `<div class="cols-group"><div class="cols-gt">${escapeHtml(groupName)}</div><div class="cols-grid">${itemsHtml}</div></div>`;
+    })
+    .join('');
+
+  return (
+    `<div class="cols-head"><span class="mh">Hiển thị cột</span><span class="cols-badge">${shown}/${columns.length}</span></div>` +
+    `<div class="cols-body">${groupsHtml}</div>` +
+    '<div class="cols-foot">' +
+    `<button type="button" class="cols-act" data-col-all="1"${allShown ? ' disabled' : ''}>Hiện tất cả</button>` +
+    '<button type="button" class="cols-act" data-col-reset="1">Mặc định</button>' +
+    '</div>'
+  );
+}
+
 function renderColumnsMenu() {
   const menu = $('#colsMenu');
   if (!menu) return;
   const tab = appState.tab;
   const columns = getTableColumns(tab);
   const visibleKeys = getVisibleColumnKeys(tab);
-  const shown = columns.filter((col) => col.fixed || visibleKeys.has(col.key)).length;
-  const allShown = shown === columns.length;
   updateColumnsCount(tab, visibleKeys);
+  menu.innerHTML = buildColumnsMenuHtml(columns, visibleKeys);
+}
 
-  const groupsHtml = COLUMN_GROUPS.map((groupName) => {
-    const groupCols = columns.filter((col) => col.group === groupName);
-    if (!groupCols.length) return '';
-    const itemsHtml = groupCols
-      .map((col) => {
-        const isChecked = col.fixed || visibleKeys.has(col.key);
-        const lockTag = col.fixed ? '<span class="col-lock">Khoá</span>' : '';
-        return (
-          `<button type="button" class="col-item${isChecked ? ' on' : ''}${col.fixed ? ' fixed' : ''}" role="menuitemcheckbox" ` +
-          `data-col="${col.key}" aria-checked="${isChecked}"${col.fixed ? ' disabled' : ''}>` +
-          `<span class="col-chk" aria-hidden="true"><svg><use href="#i-check"/></svg></span>` +
-          `<span class="col-lbl">${escapeHtml(col.label)}</span>${lockTag}</button>`
-        );
-      })
-      .join('');
-    return `<div class="cols-group"><div class="cols-gt">${escapeHtml(groupName)}</div><div class="cols-grid">${itemsHtml}</div></div>`;
-  }).join('');
-
-  menu.innerHTML =
-    `<div class="cols-head"><span class="mh">Hiển thị cột</span><span class="cols-badge">${shown}/${columns.length}</span></div>` +
-    `<div class="cols-body">${groupsHtml}</div>` +
-    '<div class="cols-foot">' +
-    `<button type="button" class="cols-act" data-col-all="1"${allShown ? ' disabled' : ''}>Hiện tất cả</button>` +
-    '<button type="button" class="cols-act" data-col-reset="1">Mặc định</button>' +
-    '</div>';
+export function positionColumnsMenu(btn, menu) {
+  const rect = btn.getBoundingClientRect();
+  const spaceBelow = window.innerHeight - rect.bottom;
+  const spaceAbove = rect.top;
+  const openUp = spaceBelow < 360 && spaceAbove > spaceBelow;
+  menu.classList.toggle('up', openUp);
+  const available = Math.max(180, Math.min(420, (openUp ? spaceAbove : spaceBelow) - 16));
+  menu.style.maxHeight = `${available}px`;
 }
 
 export function toggleColumnsMenu(open) {
@@ -256,6 +272,7 @@ export function toggleColumnsMenu(open) {
   if (!menu || !btn) return;
   if (open) {
     renderColumnsMenu();
+    positionColumnsMenu(btn, menu);
   }
   menu.hidden = !open;
   btn.setAttribute('aria-expanded', open);
@@ -360,11 +377,164 @@ export function renderDetailHeader() {
   }
 }
 
-function renderUsageChart(animate) {
-  const detail = appState.detail;
-  const series = detail.series;
-  const isHourly = detail.step === 3600;
-  $('#chartLbl').textContent = 'Token · ' + (isHourly ? 'theo giờ' : detail.step === 86400 ? 'theo ngày' : 'theo tuần');
+const CHART_METRICS = {
+  tokens: { index: 2, label: 'Token', formatAxis: formatAxis, formatTip: (v) => `${formatNumber(v)} token` },
+  requests: { index: 1, label: 'Lượt gọi', formatAxis: (v) => String(Math.round(v)), formatTip: (v) => `${formatNumber(v)} lượt` },
+  hit_rate: { index: 3, label: 'Tỉ lệ cache hit', maxCap: 100, formatAxis: (v) => `${Math.round(v)}%`, formatTip: (v) => `${Number(v || 0).toFixed(1)}%` },
+  speed: { index: 4, label: 'Tốc độ', formatAxis: (v) => String(Math.round(v)), formatTip: (v) => `${Number(v || 0).toFixed(1)} tok/s` },
+};
+
+function renderHeatmapInto(data, boxEl, lblEl, chartEl, metric, metricKey, idPrefix) {
+  const series = data.series || [];
+  const selectedYear = data.year || new Date().getFullYear();
+  const years = Array.isArray(data.years) && data.years.length ? data.years : [selectedYear];
+  const yearsHtml = years
+    .map(
+      (yr) =>
+        `<button type="button" class="hm-yr${yr === selectedYear ? ' on' : ''}" data-year="${yr}" aria-pressed="${yr === selectedYear}">${yr}</button>`
+    )
+    .join('');
+  lblEl.innerHTML =
+    `<span class="chart-head"><span>${escapeHtml(metric.label)} · lịch hoạt động năm ${selectedYear}</span>` +
+    `<span class="hm-years" role="group" aria-label="Chọn năm">${yearsHtml}</span></span>`;
+  boxEl.classList.remove('grow');
+
+  if (!series.length) {
+    chartEl.innerHTML = '<div class="empty">Không có dữ liệu</div>';
+    return;
+  }
+
+  const getValue = (point) => Number(point[metric.index] || 0);
+  const maxVal = metric.maxCap || Math.max(0, ...series.map(getValue));
+
+  // Build local-date keyed map and align to Monday..Sunday weeks
+  const toDayKey = (d) => `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+  const pointByDay = new Map();
+  series.forEach((pt) => {
+    const d = new Date(pt[0] * 1000);
+    pointByDay.set(toDayKey(d), pt);
+  });
+
+  const firstDate = new Date(series[0][0] * 1000);
+  const lastDate = new Date(series[series.length - 1][0] * 1000);
+  const start = new Date(firstDate.getFullYear(), firstDate.getMonth(), firstDate.getDate());
+  const startDow = (start.getDay() + 6) % 7; // Mon=0..Sun=6
+  start.setDate(start.getDate() - startDow);
+
+  const end = new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
+  const endDow = (end.getDay() + 6) % 7;
+  end.setDate(end.getDate() + (6 - endDow));
+
+  const weeks = [];
+  const cursor = new Date(start);
+  while (cursor <= end) {
+    const week = [];
+    for (let i = 0; i < 7; i += 1) {
+      week.push(new Date(cursor));
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    weeks.push(week);
+  }
+
+  const getLevel = (val) => {
+    if (!val || val <= 0 || maxVal <= 0) return 0;
+    const ratio = val / maxVal;
+    if (ratio <= 0.25) return 1;
+    if (ratio <= 0.5) return 2;
+    if (ratio <= 0.75) return 3;
+    return 4;
+  };
+
+  let lastMonth = -1;
+  const monthRow = weeks
+    .map((week) => {
+      const m = week[0].getMonth();
+      if (m !== lastMonth) {
+        lastMonth = m;
+        return `<span class="hm-m">Th${m + 1}</span>`;
+      }
+      return '<span class="hm-m"></span>';
+    })
+    .join('');
+
+  const dayLabels = ['T2', '', 'T4', '', 'T6', '', ''];
+  const dayColHtml = dayLabels.map((lbl) => `<span class="hm-d">${lbl}</span>`).join('');
+
+  const cellsList = [];
+  const weeksHtml = weeks
+    .map((week, wIdx) => {
+      const colCells = week
+        .map((d, dIdx) => {
+          const inRange = d >= new Date(firstDate.getFullYear(), firstDate.getMonth(), firstDate.getDate()) && d <= new Date(lastDate.getFullYear(), lastDate.getMonth(), lastDate.getDate());
+          if (!inRange) {
+            return '<span class="hm-cell pad"></span>';
+          }
+          const pt = pointByDay.get(toDayKey(d));
+          const val = pt ? getValue(pt) : 0;
+          const level = getLevel(val);
+          const idx = cellsList.length;
+          cellsList.push({ date: d, pt, val });
+          return `<span class="hm-cell lv${level}" data-hm="${idPrefix}:${idx}" style="animation-delay:${Math.min(wIdx * 8 + dIdx * 4, 240)}ms"></span>`;
+        })
+        .join('');
+      return `<div class="hm-col">${colCells}</div>`;
+    })
+    .join('');
+
+  chartEl.innerHTML =
+    '<div class="hm-wrap">' +
+    `<div class="hm-grid" style="--weeks:${weeks.length}">` +
+    `<div class="hm-months"><span class="hm-d-pad"></span>${monthRow}</div>` +
+    `<div class="hm-body"><div class="hm-days">${dayColHtml}</div><div class="hm-cols">${weeksHtml}</div></div>` +
+    '</div>' +
+    '<div class="hm-foot">' +
+    '<span>Ít</span>' +
+    '<span class="hm-sw lv0"></span><span class="hm-sw lv1"></span><span class="hm-sw lv2"></span><span class="hm-sw lv3"></span><span class="hm-sw lv4"></span>' +
+    '<span>Nhiều</span>' +
+    '</div>' +
+    '</div>';
+
+  const tooltip = $('#tip');
+  let hoveredCell = null;
+  chartEl.onmousemove = (event) => {
+    const cell = event.target.closest('[data-hm]');
+    if (hoveredCell) hoveredCell.classList.remove('hov');
+    if (!cell) {
+      tooltip.style.opacity = 0;
+      return;
+    }
+    const idx = +cell.dataset.hm.split(':')[1];
+    const item = cellsList[idx];
+    if (!item) return;
+    hoveredCell = cell;
+    cell.classList.add('hov');
+    const dateLabel = item.date.toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
+    const reqCount = item.pt ? item.pt[1] : 0;
+    const tokens = item.pt ? item.pt[2] : 0;
+    const detailLine =
+      metricKey === 'tokens' || metricKey === 'requests'
+        ? `${formatNumber(reqCount)} lượt · ${formatNumber(tokens)} token`
+        : `${metric.formatTip(item.val)} · ${formatNumber(reqCount)} lượt`;
+    tooltip.innerHTML = `<b>${dateLabel}</b><br>${detailLine}`;
+    tooltip.style.opacity = 1;
+    tooltip.style.left = Math.min(event.clientX + 14, innerWidth - 220) + 'px';
+    tooltip.style.top = event.clientY + 14 + 'px';
+  };
+  chartEl.onmouseleave = () => {
+    tooltip.style.opacity = 0;
+    if (hoveredCell) hoveredCell.classList.remove('hov');
+  };
+}
+
+export function renderUsageChartInto(data, boxEl, lblEl, chartEl, animate, idPrefix = 'b', metricKey = 'tokens', rangeKey = '') {
+  const series = data.series || [];
+  const metric = CHART_METRICS[metricKey] || CHART_METRICS.tokens;
+  if (rangeKey === 'all') {
+    renderHeatmapInto(data, boxEl, lblEl, chartEl, metric, metricKey, idPrefix);
+    return;
+  }
+  const isHourly = data.step === 3600;
+  lblEl.textContent = `${metric.label} · ` + (isHourly ? 'theo giờ' : data.step === 86400 ? 'theo ngày' : 'theo tuần');
 
   const width = 1180;
   const height = 170;
@@ -374,9 +544,15 @@ function renderUsageChart(animate) {
   const plotWidth = width - padLeft - 6;
   const plotHeight = height - padTop - padBottom;
 
-  const maxTokens = Math.max(1, ...series.map((point) => point[2]));
-  const magnitude = 10 ** Math.floor(Math.log10(maxTokens));
-  const yTop = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((val) => val >= maxTokens);
+  const getValue = (point) => Number(point[metric.index] || 0);
+  let yTop;
+  if (metric.maxCap) {
+    yTop = metric.maxCap;
+  } else {
+    const maxVal = Math.max(1, ...series.map(getValue));
+    const magnitude = 10 ** Math.floor(Math.log10(maxVal));
+    yTop = [1, 2, 2.5, 5, 10].map((factor) => factor * magnitude).find((val) => val >= maxVal);
+  }
   const barSlotWidth = plotWidth / Math.max(1, series.length);
   const labelInterval = Math.ceil(series.length / 10);
 
@@ -385,12 +561,14 @@ function renderUsageChart(animate) {
     const y = padTop + plotHeight * (1 - fraction);
     const dash = fraction ? '3 4' : '';
     svg += `<line x1="${padLeft}" x2="${width}" y1="${y}" y2="${y}" stroke="var(--line)" stroke-dasharray="${dash}"/>`;
-    svg += `<text x="${padLeft - 8}" y="${y + 4}" text-anchor="end">${formatAxis(yTop * fraction)}</text>`;
+    svg += `<text x="${padLeft - 8}" y="${y + 4}" text-anchor="end">${metric.formatAxis(yTop * fraction)}</text>`;
   });
 
-  series.forEach(([timestamp, , tokens], index) => {
+  series.forEach((point, index) => {
+    const timestamp = point[0];
+    const value = getValue(point);
     const x = padLeft + index * barSlotWidth;
-    const barHeight = (tokens / yTop) * plotHeight;
+    const barHeight = (value / yTop) * plotHeight;
     const barWidth = Math.min(34, barSlotWidth * 0.62);
 
     if (index % labelInterval === 0) {
@@ -401,19 +579,19 @@ function renderUsageChart(animate) {
       svg += `<text x="${x + barSlotWidth / 2}" y="${height - 5}" text-anchor="middle">${label}</text>`;
     }
 
-    if (tokens) {
-      svg += `<rect class="b" id="b${index}" x="${x + (barSlotWidth - barWidth) / 2}" y="${padTop + plotHeight - barHeight}" width="${barWidth}" height="${Math.max(barHeight, 1.5)}" rx="3" style="animation-delay:${index * 18}ms"/>`;
+    if (value) {
+      svg += `<rect class="b" id="${idPrefix}${index}" x="${x + (barSlotWidth - barWidth) / 2}" y="${padTop + plotHeight - barHeight}" width="${barWidth}" height="${Math.max(barHeight, 1.5)}" rx="3" style="animation-delay:${index * 18}ms"/>`;
     }
     svg += `<rect x="${x}" y="${padTop}" width="${barSlotWidth}" height="${plotHeight}" fill="transparent" data-c="${index}"/>`;
   });
   svg += '</svg>';
 
-  $('#chartBox').classList.toggle('grow', !!animate);
-  $('#chart').innerHTML = svg;
+  boxEl.classList.toggle('grow', !!animate);
+  chartEl.innerHTML = svg;
 
   const tooltip = $('#tip');
   let hoveredBar = null;
-  $('#chart').onmousemove = (event) => {
+  chartEl.onmousemove = (event) => {
     const hitEl = event.target.closest('[data-c]');
     if (hoveredBar) hoveredBar.classList.remove('hov');
     if (!hitEl) {
@@ -421,19 +599,70 @@ function renderUsageChart(animate) {
       return;
     }
     const index = +hitEl.dataset.c;
-    const [timestamp, reqCount, tokens] = series[index];
-    hoveredBar = document.getElementById('b' + index);
+    const point = series[index];
+    const [timestamp, reqCount, tokens] = point;
+    hoveredBar = document.getElementById(idPrefix + index);
     if (hoveredBar) hoveredBar.classList.add('hov');
     const dateLabel = isHourly ? formatDateTime(timestamp) : new Date(timestamp * 1000).toLocaleDateString('vi-VN');
-    tooltip.innerHTML = `<b>${dateLabel}</b><br>${formatNumber(reqCount)} lượt · ${formatNumber(tokens)} token`;
+    const detailLine =
+      metricKey === 'tokens' || metricKey === 'requests'
+        ? `${formatNumber(reqCount)} lượt · ${formatNumber(tokens)} token`
+        : `${metric.formatTip(point[metric.index])} · ${formatNumber(reqCount)} lượt`;
+    tooltip.innerHTML = `<b>${dateLabel}</b><br>${detailLine}`;
     tooltip.style.opacity = 1;
     tooltip.style.left = Math.min(event.clientX + 14, innerWidth - 200) + 'px';
     tooltip.style.top = event.clientY + 14 + 'px';
   };
-  $('#chart').onmouseleave = () => {
+  chartEl.onmouseleave = () => {
     tooltip.style.opacity = 0;
     if (hoveredBar) hoveredBar.classList.remove('hov');
   };
+}
+
+let detailMetric = 'tokens';
+let detailYear = null;
+
+export function renderKpiPanel(totals, kpiKey, activeMetric, k1El, k2El) {
+  const totalTokens = totals.total_tokens ?? (totals.input + totals.output + totals.cache_read + totals.cache_write);
+  const cacheHitDenom = (totals.input || 0) + (totals.cache_read || 0) + (totals.cache_write || 0);
+  const cacheHitPct = cacheHitDenom ? ((totals.cache_read / cacheHitDenom) * 100).toFixed(1) + '%' : '—';
+  const speedText = totals.speed_tps == null ? '—' : totals.speed_tps.toFixed(1) + ' tok/s';
+
+  const kpiCards = [
+    { key: 'requests', label: 'Tổng lượt gọi', html: renderAnimatedNumber(kpiKey + 'r', totals.requests), title: '' },
+    { key: 'tokens', label: 'Token xử lý', html: renderAnimatedNumber(kpiKey + 'p', totalTokens, 'fmt'), title: formatNumber(totalTokens) },
+    { key: 'hit_rate', label: 'Tỉ lệ cache hit', html: cacheHitPct, title: '' },
+    { key: 'speed', label: 'TB tốc độ', html: speedText, title: '', small: true },
+  ];
+
+  k1El.innerHTML = kpiCards
+    .map(
+      (card) =>
+        `<button type="button" class="kpi-filter${activeMetric === card.key ? ' on' : ''}" data-metric="${card.key}" aria-pressed="${activeMetric === card.key}">` +
+        `<div class="l">${card.label}</div>` +
+        `<div class="v"${card.title ? ` title="${card.title}"` : ''}${card.small ? ' style="font-size:20px"' : ''}>${card.html}</div>` +
+        '</button>'
+    )
+    .join('');
+
+  k2El.innerHTML = [
+    ['Input mới', 'input'],
+    ['Output', 'output'],
+    ['Cache write', 'cache_write'],
+    ['Cache hit', 'cache_read'],
+  ]
+    .map(
+      ([label, field]) =>
+        `<div><div class="l">${label}</div><div class="v" title="${formatNumber(totals[field])}">${renderAnimatedNumber(kpiKey + field, totals[field], 'fmt')}</div></div>`
+    )
+    .join('');
+
+  animateCounts(k1El);
+  animateCounts(k2El);
+}
+
+function renderUsageChart(animate) {
+  renderUsageChartInto(appState.detail, $('#chartBox'), $('#chartLbl'), $('#chart'), animate, 'b', detailMetric, appState.range);
 }
 
 function renderDetailTable(animate) {
@@ -588,34 +817,16 @@ function renderDetailView(animate) {
   document.querySelectorAll('[data-range]').forEach((btn) => btn.classList.toggle('on', btn.dataset.range === appState.range));
   moveSlideIndicator($('#ranges'), 'button', '.pill');
 
-  const totalTokens = totals.input + totals.output + totals.cache_read + totals.cache_write;
-  const cacheHitPct = (totals.cache_read / Math.max(1, totals.input + totals.cache_read + totals.cache_write)) * 100;
-
-  $('#k1').innerHTML =
-    `<div><div class="l">Tổng lượt gọi</div><div class="v">${renderAnimatedNumber(kpiKey + 'r', totals.requests)}</div></div>` +
-    `<div><div class="l">Token xử lý</div><div class="v" title="${formatNumber(totalTokens)}">${renderAnimatedNumber(kpiKey + 'p', totalTokens, 'fmt')}</div></div>` +
-    `<div><div class="l">Tỉ lệ cache hit</div><div class="v">${totalTokens ? cacheHitPct.toFixed(1) + '%' : '—'}</div></div>` +
-    `<div><div class="l">Lần gọi gần nhất</div><div class="v" style="font-size:20px">${totals.last ? formatTimeAgo(totals.last) : '—'}</div></div>`;
-
-  $('#k2').innerHTML = [
-    ['Input mới', 'input'],
-    ['Output', 'output'],
-    ['Cache write', 'cache_write'],
-    ['Cache hit', 'cache_read'],
-  ]
-    .map(([label, field]) => `<div><div class="l">${label}</div><div class="v" title="${formatNumber(totals[field])}">${renderAnimatedNumber(kpiKey + field, totals[field], 'fmt')}</div></div>`)
-    .join('');
-
-  animateCounts($('#k1'));
-  animateCounts($('#k2'));
+  renderKpiPanel(totals, kpiKey, detailMetric, $('#k1'), $('#k2'));
   renderUsageChart(animate);
   renderDetailTable(animate);
 }
 
 export async function loadAccountDetail(animate) {
   const query = buildAccountQuery();
+  const yearParam = appState.range === 'all' && detailYear ? `&year=${detailYear}` : '';
   const [detail, logs] = await Promise.all([
-    apiGet('/api/account?' + query),
+    apiGet('/api/account?' + query + yearParam),
     apiGet(`/api/logs?${query}&page=${appState.page}&size=${appState.pageSize}`),
   ]);
   const cacheKey = JSON.stringify([detail, logs]);
@@ -626,6 +837,7 @@ export async function loadAccountDetail(animate) {
   appState.detailKey = cacheKey;
   appState.detail = detail;
   appState.logs = logs;
+  if (detail.year) detailYear = detail.year;
   renderDetailView(animate);
 }
 
@@ -636,6 +848,7 @@ export function openAccountDetail(email) {
   appState.detail = null;
   appState.quotaKey = null;
   appState.detailKey = null;
+  detailYear = null;
   renderDetailSkeleton();
   runViewTransition(() => {
     $('#list').hidden = true;
@@ -660,6 +873,28 @@ export function initAccountDetail(hooks) {
   $('#dEdit').onclick = () => hooks.onOpenAccountDialog(getCurrentAccount());
 
   $('#detail').addEventListener('click', (event) => {
+    const yearBtn = event.target.closest('[data-year]');
+    if (yearBtn) {
+      const nextYear = +yearBtn.dataset.year;
+      if (nextYear && nextYear !== detailYear) {
+        detailYear = nextYear;
+        loadAccountDetail(true).catch(() => {});
+      }
+      return;
+    }
+
+    const metricBtn = event.target.closest('[data-metric]');
+    if (metricBtn && appState.detail) {
+      detailMetric = metricBtn.dataset.metric;
+      document.querySelectorAll('#k1 [data-metric]').forEach((btn) => {
+        const isActive = btn === metricBtn;
+        btn.classList.toggle('on', isActive);
+        btn.setAttribute('aria-pressed', isActive);
+      });
+      renderUsageChart(true);
+      return;
+    }
+
     const actionBtn = event.target.closest('[data-action]');
     if (actionBtn) {
       if (actionBtn.dataset.action === 'open-login') hooks.onOpenLogin();

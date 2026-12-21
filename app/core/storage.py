@@ -1,6 +1,6 @@
 """Lưu trữ SQLite, phân tích protobuf/log Antigravity và quét nền."""
 import csv
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import glob
 import io
 import json
@@ -372,28 +372,207 @@ class UsageDatabase:
         finally:
             c.close()
 
-    def account_detail(self, email: str, rng: str, tz: int) -> dict[str, Any]:
+    @staticmethod
+    def _available_years(conn: sqlite3.Connection, where_sql: str, params: list[Any], tz: int, now: int) -> list[int]:
+        """Lấy danh sách các năm có dữ liệu (giảm dần, luôn có năm hiện tại)."""
+        current_year = datetime.fromtimestamp(now + tz * 60, tz=timezone.utc).year
+        years: set[int] = {current_year}
+        for (yr,) in conn.execute(
+            f"SELECT DISTINCT CAST(strftime('%Y', ts + ?, 'unixepoch') AS INT) FROM gen WHERE {where_sql} AND ts > 0",
+            (tz * 60, *params),
+        ):
+            if yr and 1970 <= yr <= 9999:
+                years.add(int(yr))
+        return sorted(years, reverse=True)
+
+    @staticmethod
+    def _build_series(
+        conn: sqlite3.Connection,
+        where_sql: str,
+        params: list[Any],
+        rng: str,
+        tz: int,
+        now: int,
+        a: int,
+        b: int,
+        year: Optional[int] = None,
+    ) -> tuple[list[list[Any]], int]:
+        """Xây dựng chuỗi bucket [ts, requests, tokens, hit_rate_pct, speed_tps] và bước step."""
+        step = 3600 if rng == "today" else 86400
+        if rng == "all":
+            tz_obj = timezone(timedelta(minutes=tz))
+            selected_year = year or datetime.fromtimestamp(now + tz * 60, tz=timezone.utc).year
+            lo = int(datetime(selected_year, 1, 1, tzinfo=tz_obj).timestamp())
+            hi = int(datetime(selected_year + 1, 1, 1, tzinfo=tz_obj).timestamp())
+        else:
+            lo, hi = a, b
+        buckets: dict[int, list[Any]] = {}
+        for bk, n, tok, inp_b, cw_b, cr_b, spd_out, spd_ms in conn.execute(
+            f"SELECT (ts+?)/? AS bk, COUNT(*), COALESCE(SUM(inp+out+cr+cw),0), "
+            f"COALESCE(SUM(inp),0), COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), "
+            f"COALESCE(SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN out ELSE 0 END), 0), "
+            f"COALESCE(SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN ttft_ms + gen_ms ELSE 0 END), 0) "
+            f"FROM gen WHERE {where_sql} AND ts>=? AND ts<? GROUP BY bk",
+            (tz * 60, step, *params, lo, hi),
+        ):
+            denom = inp_b + cw_b + cr_b
+            hit_pct = round((cr_b / denom) * 100.0, 1) if denom > 0 else 0.0
+            spd_tps = round(spd_out / (spd_ms / 1000.0), 1) if spd_ms > 0 else 0.0
+            buckets[bk * step - tz * 60] = [n, tok, hit_pct, spd_tps]
+        series, t = [], ((lo + tz * 60) // step) * step - tz * 60
+        while t < hi:
+            series.append([t] + buckets.get(t, [0, 0, 0.0, 0.0]))
+            t += step
+        return series, step
+
+    def accounts_summary(
+        self,
+        rng: str,
+        tz: int,
+        settings_accounts: dict[str, Any],
+        year: Optional[int] = None,
+    ) -> dict[str, Any]:
+        """Tổng hợp chỉ số theo từng tài khoản trong khoảng thời gian rng."""
+        now = int(time.time())
+        a, b = range_bounds(rng, tz, now)
+        c = self.connect()
+        try:
+            rows: list[dict[str, Any]] = []
+            sum_reqs = sum_inp = sum_out = sum_cw = sum_cr = sum_think = 0
+            sum_speed_out = sum_speed_ms = sum_ttft_ms = sum_ttft_n = 0
+            max_last = 0
+
+            sql = (
+                "SELECT acct, COUNT(*), COALESCE(SUM(inp),0), COALESCE(SUM(out),0), "
+                "COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), COALESCE(SUM(think),0), MAX(ts), "
+                "COALESCE(SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN out ELSE 0 END), 0), "
+                "COALESCE(SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN ttft_ms + gen_ms ELSE 0 END), 0), "
+                "COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN ttft_ms ELSE 0 END), 0), "
+                "COALESCE(SUM(CASE WHEN ttft_ms > 0 THEN 1 ELSE 0 END), 0) "
+                "FROM gen WHERE ts>=? AND ts<? GROUP BY acct"
+            )
+            for r in c.execute(sql, (a, b)):
+                email = r[0] or ""
+                if not email or settings_accounts.get(email, {}).get("hidden"):
+                    continue
+                s = {**DEFAULT_ACCOUNT, **settings_accounts.get(email, {})}
+                inp, out_tok, cw, cr, think = r[2], r[3], r[4], r[5], r[6]
+                total_tok = inp + out_tok + cw + cr
+                speed_out, speed_ms = r[8], r[9]
+                ttft_sum, ttft_n = r[10], r[11]
+                last = r[7] or 0
+
+                rows.append({
+                    "email": email,
+                    "alias": s["alias"],
+                    "requests": r[1],
+                    "input": inp,
+                    "output": out_tok,
+                    "cache_write": cw,
+                    "cache_read": cr,
+                    "think": think,
+                    "total_tokens": total_tok,
+                    "speed_tps": round(speed_out / (speed_ms / 1000.0), 1) if speed_ms > 0 else None,
+                    "ttft_avg_ms": round(ttft_sum / ttft_n) if ttft_n > 0 else 0,
+                    "last": last,
+                })
+
+                sum_reqs += r[1]
+                sum_inp += inp
+                sum_out += out_tok
+                sum_cw += cw
+                sum_cr += cr
+                sum_think += think
+                sum_speed_out += speed_out
+                sum_speed_ms += speed_ms
+                sum_ttft_ms += ttft_sum
+                sum_ttft_n += ttft_n
+                if last > max_last:
+                    max_last = last
+
+            rows.sort(key=lambda item: (-item["total_tokens"], -item["requests"], item["email"]))
+
+            hidden_emails = sorted(e for e, cfg in settings_accounts.items() if e and cfg.get("hidden"))
+            acct_filter = "acct != ''"
+            filter_params: list[Any] = []
+            if hidden_emails:
+                placeholders = ",".join("?" * len(hidden_emails))
+                acct_filter += f" AND acct NOT IN ({placeholders})"
+                filter_params.extend(hidden_emails)
+
+            years = self._available_years(c, acct_filter, filter_params, tz, now)
+            selected_year = year if (year and year in years) else years[0]
+            series, step = self._build_series(c, acct_filter, filter_params, rng, tz, now, a, b, selected_year)
+
+            models: list[dict[str, Any]] = []
+            for r in c.execute(
+                f"SELECT model, effort, COUNT(*), SUM(inp), SUM(out), SUM(cw), SUM(cr), "
+                f"ROUND(AVG(ctx)), MAX(ctx), MAX(ts), SUM(think), "
+                f"SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN out ELSE 0 END), "
+                f"SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN ttft_ms + gen_ms ELSE 0 END), "
+                f"ROUND(AVG(CASE WHEN ttft_ms > 0 THEN ttft_ms END)) "
+                f"FROM gen WHERE {acct_filter} AND ts>=? AND ts<? GROUP BY model, effort ORDER BY COUNT(*) DESC",
+                (*filter_params, a, b),
+            ):
+                speed_out, speed_ms = r[11] or 0, r[12] or 0
+                models.append({
+                    "model": r[0],
+                    "effort": r[1],
+                    "requests": r[2],
+                    "input": r[3],
+                    "output": r[4],
+                    "cache_write": r[5],
+                    "cache_read": r[6],
+                    "ctx_avg": r[7],
+                    "ctx_max": r[8],
+                    "last": r[9],
+                    "think": r[10] or 0,
+                    "speed_tps": round(speed_out / (speed_ms / 1000.0), 1) if speed_ms > 0 else None,
+                    "ttft_avg_ms": int(r[13]) if r[13] else 0,
+                })
+
+            return {
+                "totals": {
+                    "requests": sum_reqs,
+                    "input": sum_inp,
+                    "output": sum_out,
+                    "cache_write": sum_cw,
+                    "cache_read": sum_cr,
+                    "think": sum_think,
+                    "total_tokens": sum_inp + sum_out + sum_cw + sum_cr,
+                    "speed_tps": round(sum_speed_out / (sum_speed_ms / 1000.0), 1) if sum_speed_ms > 0 else None,
+                    "ttft_avg_ms": round(sum_ttft_ms / sum_ttft_n) if sum_ttft_n > 0 else 0,
+                    "last": max_last or None,
+                },
+                "series": series,
+                "step": step,
+                "years": years,
+                "year": selected_year,
+                "models": models,
+                "rows": rows,
+            }
+        finally:
+            c.close()
+
+    def account_detail(self, email: str, rng: str, tz: int, year: Optional[int] = None) -> dict[str, Any]:
         """Chi tiết chuỗi thời gian và phân bố theo model của một tài khoản."""
         now = int(time.time())
         a, b = range_bounds(rng, tz, now)
         c = self.connect()
         try:
-            out: dict[str, Any] = {"totals": dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (email, a, b)).fetchone()))}
-            first_ts = c.execute("SELECT COALESCE(MIN(ts), ?) FROM gen WHERE acct=? AND ts>=?", (now, email, a)).fetchone()[0]
-            step = 3600 if rng == "today" else 86400 if rng != "all" or now - first_ts < 120 * 86400 else 7 * 86400
-            lo = a if rng != "all" else first_ts
-            buckets = {
-                bk * step - tz * 60: [n, tok]
-                for bk, n, tok in c.execute(
-                    "SELECT (ts+?)/? AS bk, COUNT(*), SUM(inp+out+cr+cw) FROM gen WHERE acct=? AND ts>=? AND ts<? GROUP BY bk",
-                    (tz * 60, step, email, a, b),
-                )
-            }
-            series, t = [], ((lo + tz * 60) // step) * step - tz * 60
-            while t < b:
-                series.append([t] + buckets.get(t, [0, 0]))
-                t += step
-            out["series"], out["step"] = series, step
+            totals = dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (email, a, b)).fetchone()))
+            totals["total_tokens"] = totals["input"] + totals["output"] + totals["cache_write"] + totals["cache_read"]
+            spd_out, spd_ms = c.execute(
+                "SELECT COALESCE(SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN out ELSE 0 END), 0), "
+                "COALESCE(SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN ttft_ms + gen_ms ELSE 0 END), 0) "
+                "FROM gen WHERE acct=? AND ts>=? AND ts<?",
+                (email, a, b),
+            ).fetchone()
+            totals["speed_tps"] = round(spd_out / (spd_ms / 1000.0), 1) if spd_ms > 0 else None
+            years = self._available_years(c, "acct=?", [email], tz, now)
+            selected_year = year if (year and year in years) else years[0]
+            out: dict[str, Any] = {"totals": totals, "years": years, "year": selected_year}
+            out["series"], out["step"] = self._build_series(c, "acct=?", [email], rng, tz, now, a, b, selected_year)
             out["models"] = []
             for r in c.execute(
                 "SELECT model, effort, COUNT(*), SUM(inp), SUM(out), SUM(cw), SUM(cr), "

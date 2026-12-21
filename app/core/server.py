@@ -132,8 +132,14 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
                     app.quota.shared["email"],
                 )
                 return self._send(200, {"accounts": accts, "status": st})
+            if u.path == "/api/stats":
+                yr_raw = qs.get("year", "")
+                year = int(yr_raw) if yr_raw.isdigit() and 1970 <= int(yr_raw) <= 9999 else None
+                return self._send(200, app.db.accounts_summary(rng, tz, app.settings.load()["accounts"], year))
             if u.path == "/api/account":
-                return self._send(200, app.db.account_detail(email, rng, tz))
+                yr_raw = qs.get("year", "")
+                year = int(yr_raw) if yr_raw.isdigit() and 1970 <= int(yr_raw) <= 9999 else None
+                return self._send(200, app.db.account_detail(email, rng, tz, year))
             if u.path == "/api/logs":
                 size = max(1, min(100, int(qs.get("size", 10))))
                 return self._send(200, app.db.account_logs(email, rng, tz, max(0, int(qs.get("page", 0))), size))

@@ -636,6 +636,52 @@ class TokenModeAndUnassigned(unittest.TestCase):
         self.assertEqual(by_key[("Gemini Neon", "High")]["ttft_avg_ms"], 1500)
         self.assertEqual(by_key[("Gemini Neon", "High")]["think"], 50)
         self.assertIsNone(by_key[("Gemini Neon", "Medium")]["speed_tps"])
+        self.assertEqual(detail["totals"]["speed_tps"], 35.0)
+        self.assertTrue(all(len(pt) == 5 for pt in detail["series"]))
+
+    def test_accounts_summary_aggregates_per_account_and_excludes_hidden(self):
+        now = int(time.time())
+        c = self.app.db.connect()
+        try:
+            c.executescript(SCHEMA)
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,effort,inp,out,cw,cr,ctx,ctxmax,ttft_ms,gen_ms,think,acct) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("c1", 0, now - 60, "IDE", "Gemini Neon", "High", 100, 200, 10, 500, 10000, 200000, 1000, 1000, 40, "a@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,effort,inp,out,cw,cr,ctx,ctxmax,ttft_ms,gen_ms,think,acct) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("c2", 0, now - 30, "IDE", "Gemini Helium", "", 50, 100, 0, 250, 5000, 100000, 500, 500, 10, "b@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,effort,inp,out,cw,cr,ctx,ctxmax,ttft_ms,gen_ms,think,acct) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("c3", 0, now - 10, "CLI", "Gemini Neon", "Low", 999, 999, 0, 999, 5000, 100000, 500, 500, 0, "hidden@x.com"),
+            )
+            c.commit()
+        finally:
+            c.close()
+
+        settings_accounts = {
+            "a@x.com": {"alias": "Acc A"},
+            "hidden@x.com": {"alias": "Hidden", "hidden": True},
+        }
+        summary = self.app.db.accounts_summary("all", 0, settings_accounts)
+        self.assertEqual([r["email"] for r in summary["rows"]], ["a@x.com", "b@x.com"])
+        self.assertEqual(summary["rows"][0]["alias"], "Acc A")
+        self.assertEqual(summary["rows"][0]["total_tokens"], 810)
+        self.assertEqual(summary["rows"][0]["speed_tps"], 100.0)
+        self.assertEqual(summary["totals"]["requests"], 2)
+        self.assertEqual(summary["totals"]["total_tokens"], 1210)
+        self.assertEqual(summary["totals"]["think"], 50)
+        self.assertEqual(summary["totals"]["speed_tps"], 100.0)
+        self.assertEqual(summary["step"], 86400)
+        self.assertIn(len(summary["series"]), (365, 366))
+        self.assertIn(summary["year"], summary["years"])
+        self.assertTrue(all(len(pt) == 5 for pt in summary["series"]))
+        self.assertTrue(any(pt[1] == 2 and pt[2] == 1210 and pt[3] == 82.4 and pt[4] == 100.0 for pt in summary["series"]))
+        self.assertEqual({(m["model"], m["effort"]) for m in summary["models"]}, {("Gemini Neon", "High"), ("Gemini Helium", "")})
 
     def test_close_windows_closes_hwnd_and_terminates_view_proc(self):
         class DummyProc:
