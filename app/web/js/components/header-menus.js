@@ -238,6 +238,7 @@ export function initHeaderMenus(hooks) {
     if (!event.target.closest('#autoDD')) toggleAutoMenu(false);
     if (!event.target.closest('#sizeDD')) hooks.onCloseDetailSizeMenu();
     if (!event.target.closest('#listSizeDD')) hooks.onCloseListSizeMenu();
+    if (!event.target.closest('#colsDD')) hooks.onCloseColumnsMenu();
     if (!event.target.closest('#rsDD')) toggleResetMenu(false);
     if (!event.target.closest('#ctx')) closeContextMenu();
   });
@@ -268,6 +269,7 @@ export function initHeaderMenus(hooks) {
     hooks.onCloseDetailSizeMenu();
     toggleResetMenu(false);
     hooks.onCloseListSizeMenu();
+    hooks.onCloseColumnsMenu();
 
     const items = [];
     const selection = window.getSelection().toString().trim();

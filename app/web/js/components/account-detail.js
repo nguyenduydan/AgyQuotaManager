@@ -40,6 +40,18 @@ function formatHitRate(row) {
   return denominator ? ((row.cache_read / denominator) * 100).toFixed(1) + '%' : '—';
 }
 
+function formatModelName(name) {
+  return String(name || '').replace(/^Gemini\s+/i, '');
+}
+
+function renderEffortChip(effort) {
+  const value = String(effort || '').trim();
+  if (!value) return '<span style="color:var(--muted)">—</span>';
+  const key = value.toLowerCase();
+  const variant = key === 'xhigh' ? ' bad' : key === 'high' ? ' warn' : key === 'medium' ? ' now' : '';
+  return `<span class="chip${variant}">${escapeHtml(value)}</span>`;
+}
+
 function renderDetailSkeleton() {
   const kpiSkeleton = (widthPct, heightPx) =>
     `<div><div class="sk" style="width:${widthPct}%"></div><div class="sk" style="height:${heightPx}px;width:55%;margin-top:10px"></div></div>`;
@@ -56,6 +68,201 @@ function renderDetailSkeleton() {
     '</div>';
   $('#tbl').innerHTML = `<div style="padding:12px 16px">${'<div class="sk" style="height:14px;margin:12px 0"></div>'.repeat(6)}</div>`;
   $('#foot').innerHTML = '';
+}
+
+function formatContextPct(row) {
+  if (!row.ctxmax) return '—';
+  return ((row.ctx / row.ctxmax) * 100).toFixed(1) + '%';
+}
+
+function getRowTotalTokens(row) {
+  return (row.input || 0) + (row.output || 0) + (row.cache_read || 0) + (row.cache_write || 0);
+}
+
+function formatMsSec(ms) {
+  if (!ms || ms <= 0) return '—';
+  return (ms / 1000).toFixed(2) + 's';
+}
+
+function formatLogSpeedTps(row) {
+  const totalMs = (row.ttft_ms || 0) + (row.gen_ms || 0);
+  if (!totalMs || !row.output) return '—';
+  return (row.output / (totalMs / 1000)).toFixed(1) + ' tok/s';
+}
+
+function formatLogSpeedTitle(row) {
+  const totalMs = (row.ttft_ms || 0) + (row.gen_ms || 0);
+  if (!totalMs) return '';
+  const parts = [`TTFT: ${formatMsSec(row.ttft_ms)}`, `Stream: ${formatMsSec(row.gen_ms)}`, `Tổng: ${formatMsSec(totalMs)}`];
+  if (row.gen_ms > 0 && row.output > 0) {
+    parts.push(`Stream speed: ${(row.output / (row.gen_ms / 1000)).toFixed(1)} tok/s`);
+  }
+  return parts.join(' · ');
+}
+
+function formatModelSpeedTps(row) {
+  if (row.speed_tps == null) return '—';
+  return row.speed_tps.toFixed(1) + ' tok/s';
+}
+
+const COLUMN_GROUPS = ['Thông tin', 'Token & Cache', 'Hiệu năng', 'Context'];
+
+const LOG_COLUMNS = [
+  { key: 'time', group: 'Thông tin', label: 'Thời gian', fixed: true, defaultOn: true, render: (row, ctx) => ctx.timeStr },
+  { key: 'source', group: 'Thông tin', label: 'Nguồn', defaultOn: true, render: (row) => `<span class="chip">${escapeHtml(row.source)}</span>` },
+  { key: 'model', group: 'Thông tin', label: 'Model', fixed: true, defaultOn: true, cls: 'mono', render: (row) => escapeHtml(formatModelName(row.model)) },
+  { key: 'effort', group: 'Thông tin', label: 'Effort', defaultOn: true, render: (row) => renderEffortChip(row.effort) },
+  {
+    key: 'conv',
+    group: 'Thông tin',
+    label: 'Hội thoại',
+    defaultOn: true,
+    cls: 't',
+    title: (row) => row.conv,
+    render: (row) => escapeHtml(row.conv),
+  },
+  { key: 'step', group: 'Thông tin', label: 'Step', align: 'r', defaultOn: false, render: (row) => formatNumber(row.idx) },
+  { key: 'input', group: 'Token & Cache', label: 'Input mới', align: 'r', defaultOn: true, render: (row) => formatNumber(row.input) },
+  { key: 'output', group: 'Token & Cache', label: 'Output', align: 'r', defaultOn: true, render: (row) => formatNumber(row.output) },
+  { key: 'think', group: 'Token & Cache', label: 'Thinking', align: 'r', defaultOn: false, render: (row) => (row.think ? formatNumber(row.think) : '—') },
+  { key: 'cache_read', group: 'Token & Cache', label: 'Cache hit', align: 'r', defaultOn: true, render: (row) => formatCompact(row.cache_read) },
+  { key: 'cache_write', group: 'Token & Cache', label: 'Cache write', align: 'r', defaultOn: true, render: (row) => formatNumber(row.cache_write) },
+  { key: 'total', group: 'Token & Cache', label: 'Tổng token', align: 'r', defaultOn: false, render: (row) => formatCompact(getRowTotalTokens(row)) },
+  { key: 'hit_rate', group: 'Token & Cache', label: 'Hit rate', align: 'r', defaultOn: true, render: (row) => formatHitRate(row) },
+  { key: 'speed', group: 'Hiệu năng', label: 'Tốc độ', align: 'r', defaultOn: true, title: formatLogSpeedTitle, render: formatLogSpeedTps },
+  { key: 'ttft', group: 'Hiệu năng', label: 'TTFT', align: 'r', defaultOn: false, render: (row) => formatMsSec(row.ttft_ms) },
+  { key: 'duration', group: 'Hiệu năng', label: 'Thời lượng', align: 'r', defaultOn: false, render: (row) => formatMsSec((row.ttft_ms || 0) + (row.gen_ms || 0)) },
+  { key: 'ctx', group: 'Context', label: 'Context', align: 'r', defaultOn: true, render: (row) => (row.ctx ? formatCompact(row.ctx) : '—') },
+  { key: 'ctxmax', group: 'Context', label: 'Context max', align: 'r', defaultOn: false, render: (row) => (row.ctxmax ? formatCompact(row.ctxmax) : '—') },
+  { key: 'ctx_pct', group: 'Context', label: 'Context %', align: 'r', defaultOn: true, render: (row) => formatContextPct(row) },
+];
+
+const MODEL_COLUMNS = [
+  { key: 'model', group: 'Thông tin', label: 'Model', fixed: true, defaultOn: true, cls: 'mono', render: (row) => escapeHtml(formatModelName(row.model)) },
+  { key: 'effort', group: 'Thông tin', label: 'Effort', defaultOn: true, render: (row) => renderEffortChip(row.effort) },
+  { key: 'requests', group: 'Thông tin', label: 'Lượt gọi', align: 'r', defaultOn: true, render: (row) => formatNumber(row.requests) },
+  { key: 'last', group: 'Thông tin', label: 'Gần nhất', align: 'r', defaultOn: true, render: (row) => formatTimeAgo(row.last) },
+  { key: 'input', group: 'Token & Cache', label: 'Input mới', align: 'r', defaultOn: true, render: (row) => formatCompact(row.input) },
+  { key: 'output', group: 'Token & Cache', label: 'Output', align: 'r', defaultOn: true, render: (row) => formatCompact(row.output) },
+  { key: 'think', group: 'Token & Cache', label: 'Thinking', align: 'r', defaultOn: false, render: (row) => (row.think ? formatCompact(row.think) : '—') },
+  { key: 'cache_read', group: 'Token & Cache', label: 'Cache hit', align: 'r', defaultOn: true, render: (row) => formatCompact(row.cache_read) },
+  { key: 'cache_write', group: 'Token & Cache', label: 'Cache write', align: 'r', defaultOn: true, render: (row) => formatCompact(row.cache_write) },
+  { key: 'total', group: 'Token & Cache', label: 'Tổng token', align: 'r', defaultOn: false, render: (row) => formatCompact(getRowTotalTokens(row)) },
+  { key: 'hit_rate', group: 'Token & Cache', label: 'Hit rate', align: 'r', defaultOn: true, render: (row) => formatHitRate(row) },
+  { key: 'speed', group: 'Hiệu năng', label: 'Tốc độ', align: 'r', defaultOn: true, render: formatModelSpeedTps },
+  { key: 'ttft_avg', group: 'Hiệu năng', label: 'TB TTFT', align: 'r', defaultOn: false, render: (row) => formatMsSec(row.ttft_avg_ms) },
+  { key: 'ctx_avg', group: 'Context', label: 'TB Context', align: 'r', defaultOn: true, render: (row) => (row.ctx_avg ? formatCompact(row.ctx_avg) : '—') },
+  { key: 'ctx_max', group: 'Context', label: 'Max Context', align: 'r', defaultOn: false, render: (row) => (row.ctx_max ? formatCompact(row.ctx_max) : '—') },
+];
+
+function getTableColumns(tab) {
+  return tab === 'models' ? MODEL_COLUMNS : LOG_COLUMNS;
+}
+
+function getColumnStorageKey(tab) {
+  return tab === 'models' ? 'model_cols' : 'log_cols';
+}
+
+function getVisibleColumnKeys(tab) {
+  const columns = getTableColumns(tab);
+  const validKeys = new Set(columns.map((col) => col.key));
+  const defaultKeys = new Set(columns.filter((col) => col.fixed || col.defaultOn).map((col) => col.key));
+  try {
+    const saved = JSON.parse(localStorage.getItem(getColumnStorageKey(tab)) || 'null');
+    if (Array.isArray(saved)) {
+      const next = new Set(saved.filter((key) => validKeys.has(key)));
+      columns.filter((col) => col.fixed).forEach((col) => next.add(col.key));
+      return next;
+    }
+  } catch {
+    // Ignore malformed localStorage value and fall back to defaults
+  }
+  return defaultKeys;
+}
+
+function saveVisibleColumnKeys(tab, keys) {
+  localStorage.setItem(getColumnStorageKey(tab), JSON.stringify([...keys]));
+}
+
+function renderDynamicTable(rows, columns, visibleKeys, animate, rowDelayMs, ctxBuilder) {
+  const activeCols = columns.filter((col) => col.fixed || visibleKeys.has(col.key));
+  const headHtml = activeCols.map((col) => `<th${col.align === 'r' ? ' class="r"' : ''}>${escapeHtml(col.label)}</th>`).join('');
+  const fadeAttr = animate ? ' class="fade"' : '';
+  const rowsHtml = rows
+    .map((row, idx) => {
+      const ctx = ctxBuilder ? ctxBuilder(row) : {};
+      const cells = activeCols
+        .map((col) => {
+          const classes = [col.cls || '', col.align === 'r' ? 'r' : ''].filter(Boolean).join(' ');
+          const classAttr = classes ? ` class="${classes}"` : '';
+          const titleAttr = col.title ? ` title="${escapeHtml(col.title(row))}"` : '';
+          return `<td${classAttr}${titleAttr}>${col.render(row, ctx)}</td>`;
+        })
+        .join('');
+      return `<tr style="animation-delay:${idx * rowDelayMs}ms">${cells}</tr>`;
+    })
+    .join('');
+  return `<table><thead><tr>${headHtml}</tr></thead><tbody${fadeAttr}>${rowsHtml}</tbody></table>`;
+}
+
+function updateColumnsCount(tab, visibleKeys) {
+  const cntEl = $('#colsCnt');
+  if (!cntEl) return;
+  const columns = getTableColumns(tab);
+  const shown = columns.filter((col) => col.fixed || visibleKeys.has(col.key)).length;
+  cntEl.textContent = `${shown}/${columns.length}`;
+}
+
+function renderColumnsMenu() {
+  const menu = $('#colsMenu');
+  if (!menu) return;
+  const tab = appState.tab;
+  const columns = getTableColumns(tab);
+  const visibleKeys = getVisibleColumnKeys(tab);
+  const shown = columns.filter((col) => col.fixed || visibleKeys.has(col.key)).length;
+  const allShown = shown === columns.length;
+  updateColumnsCount(tab, visibleKeys);
+
+  const groupsHtml = COLUMN_GROUPS.map((groupName) => {
+    const groupCols = columns.filter((col) => col.group === groupName);
+    if (!groupCols.length) return '';
+    const itemsHtml = groupCols
+      .map((col) => {
+        const isChecked = col.fixed || visibleKeys.has(col.key);
+        const lockTag = col.fixed ? '<span class="col-lock">Khoá</span>' : '';
+        return (
+          `<button type="button" class="col-item${isChecked ? ' on' : ''}${col.fixed ? ' fixed' : ''}" role="menuitemcheckbox" ` +
+          `data-col="${col.key}" aria-checked="${isChecked}"${col.fixed ? ' disabled' : ''}>` +
+          `<span class="col-chk" aria-hidden="true"><svg><use href="#i-check"/></svg></span>` +
+          `<span class="col-lbl">${escapeHtml(col.label)}</span>${lockTag}</button>`
+        );
+      })
+      .join('');
+    return `<div class="cols-group"><div class="cols-gt">${escapeHtml(groupName)}</div><div class="cols-grid">${itemsHtml}</div></div>`;
+  }).join('');
+
+  menu.innerHTML =
+    `<div class="cols-head"><span class="mh">Hiển thị cột</span><span class="cols-badge">${shown}/${columns.length}</span></div>` +
+    `<div class="cols-body">${groupsHtml}</div>` +
+    '<div class="cols-foot">' +
+    `<button type="button" class="cols-act" data-col-all="1"${allShown ? ' disabled' : ''}>Hiện tất cả</button>` +
+    '<button type="button" class="cols-act" data-col-reset="1">Mặc định</button>' +
+    '</div>';
+}
+
+export function toggleColumnsMenu(open) {
+  const menu = $('#colsMenu');
+  const btn = $('#colsBtn');
+  if (!menu || !btn) return;
+  if (open) {
+    renderColumnsMenu();
+  }
+  menu.hidden = !open;
+  btn.setAttribute('aria-expanded', open);
+  if (open) {
+    const first = menu.querySelector('button:not([disabled])');
+    if (first) first.focus();
+  }
 }
 
 export function toggleDetailSizeMenu(open) {
@@ -233,35 +440,66 @@ function renderDetailTable(animate) {
   const detail = appState.detail;
   const logs = appState.logs;
 
-  if (!$('#tabs button')) {
+  if (!$('#tabs button[data-tab]')) {
     $('#tabs').insertAdjacentHTML(
       'beforeend',
-      '<button data-tab="logs">Request Logs<span class="n" id="nLogs"></span></button><button data-tab="models">Models<span class="n" id="nModels"></span></button>'
+      '<button data-tab="logs">Request Logs<span class="n" id="nLogs"></span></button>' +
+        '<button data-tab="models">Models<span class="n" id="nModels"></span></button>' +
+        '<div class="dd cols-dd" id="colsDD">' +
+        '<button type="button" class="btn sm dd-btn cols-btn" id="colsBtn" aria-haspopup="menu" aria-expanded="false">' +
+        '<span>Cột</span><span class="cols-cnt" id="colsCnt"></span><svg class="chev"><use href="#i-chev"/></svg></button>' +
+        '<div class="menu cols-menu" id="colsMenu" role="menu" hidden></div>' +
+        '</div>'
     );
+    $('#colsBtn').onclick = () => toggleColumnsMenu($('#colsMenu').hidden);
+    $('#colsMenu').onkeydown = (event) => {
+      if (event.key === 'Escape') {
+        toggleColumnsMenu(false);
+        $('#colsBtn').focus();
+      }
+    };
+    $('#colsMenu').onclick = (event) => {
+      const allBtn = event.target.closest('[data-col-all]');
+      if (allBtn && !allBtn.disabled) {
+        const allKeys = getTableColumns(appState.tab).map((col) => col.key);
+        saveVisibleColumnKeys(appState.tab, allKeys);
+        renderColumnsMenu();
+        renderDetailTable(false);
+        return;
+      }
+      const resetBtn = event.target.closest('[data-col-reset]');
+      if (resetBtn) {
+        localStorage.removeItem(getColumnStorageKey(appState.tab));
+        renderColumnsMenu();
+        renderDetailTable(false);
+        return;
+      }
+      const colBtn = event.target.closest('[data-col]');
+      if (!colBtn || colBtn.disabled) return;
+      const key = colBtn.dataset.col;
+      const visibleKeys = getVisibleColumnKeys(appState.tab);
+      if (visibleKeys.has(key)) {
+        visibleKeys.delete(key);
+      } else {
+        visibleKeys.add(key);
+      }
+      saveVisibleColumnKeys(appState.tab, visibleKeys);
+      renderColumnsMenu();
+      renderDetailTable(false);
+    };
   }
   $('#nLogs').textContent = formatNumber(logs.total);
   $('#nModels').textContent = detail.models.length;
   document.querySelectorAll('[data-tab]').forEach((btn) => btn.classList.toggle('on', btn.dataset.tab === appState.tab));
-  moveSlideIndicator($('#tabs'), 'button', '.ul');
+  moveSlideIndicator($('#tabs'), 'button[data-tab]', '.ul');
 
-  const fadeAttr = animate ? ' class="fade"' : '';
+  const visibleKeys = getVisibleColumnKeys(appState.tab);
+  updateColumnsCount(appState.tab, visibleKeys);
   if (appState.tab === 'models') {
     if (!detail.models.length) {
       $('#tbl').innerHTML = '<div class="empty">Không có dữ liệu</div>';
     } else {
-      const rowsHtml = detail.models
-        .map(
-          (model, idx) =>
-            `<tr style="animation-delay:${idx * 30}ms"><td class="mono">${escapeHtml(model.model)}</td>` +
-            `<td class="r">${formatNumber(model.requests)}</td><td class="r">${formatCompact(model.input)}</td>` +
-            `<td class="r">${formatCompact(model.output)}</td><td class="r">${formatCompact(model.cache_read)}</td>` +
-            `<td class="r">${formatCompact(model.cache_write)}</td><td class="r">${formatHitRate(model)}</td>` +
-            `<td class="r">${formatTimeAgo(model.last)}</td></tr>`
-        )
-        .join('');
-      $('#tbl').innerHTML =
-        '<table><thead><tr><th>Model</th><th class="r">Lượt gọi</th><th class="r">Input mới</th><th class="r">Output</th>' +
-        `<th class="r">Cache hit</th><th class="r">Cache write</th><th class="r">Hit rate</th><th class="r">Gần nhất</th></tr></thead><tbody${fadeAttr}>${rowsHtml}</tbody></table>`;
+      $('#tbl').innerHTML = renderDynamicTable(detail.models, MODEL_COLUMNS, visibleKeys, animate, 30);
     }
     $('#foot').innerHTML = '';
     return;
@@ -271,21 +509,9 @@ function renderDetailTable(animate) {
   if (!logs.rows.length) {
     $('#tbl').innerHTML = '<div class="empty">Không có lượt gọi trong khoảng này</div>';
   } else {
-    const rowsHtml = logs.rows
-      .map((row, idx) => {
-        const timeStr = isToday ? new Date(row.ts * 1000).toLocaleTimeString('vi-VN') : formatDateTime(row.ts);
-        return (
-          `<tr style="animation-delay:${idx * 22}ms"><td>${timeStr}</td><td><span class="chip">${escapeHtml(row.source)}</span></td>` +
-          `<td class="mono">${escapeHtml(row.model)}</td><td class="t" title="${escapeHtml(row.conv)}">${escapeHtml(row.conv)}</td>` +
-          `<td class="r">${formatNumber(row.input)}</td><td class="r">${formatNumber(row.output)}</td>` +
-          `<td class="r">${formatCompact(row.cache_read)}</td><td class="r">${formatNumber(row.cache_write)}</td>` +
-          `<td class="r">${formatHitRate(row)}</td></tr>`
-        );
-      })
-      .join('');
-    $('#tbl').innerHTML =
-      '<table><thead><tr><th>Thời gian</th><th>Nguồn</th><th>Model</th><th>Hội thoại</th><th class="r">Input mới</th>' +
-      `<th class="r">Output</th><th class="r">Cache hit</th><th class="r">Cache write</th><th class="r">Hit rate</th></tr></thead><tbody${fadeAttr}>${rowsHtml}</tbody></table>`;
+    $('#tbl').innerHTML = renderDynamicTable(logs.rows, LOG_COLUMNS, visibleKeys, animate, 22, (row) => ({
+      timeStr: isToday ? new Date(row.ts * 1000).toLocaleTimeString('vi-VN') : formatDateTime(row.ts),
+    }));
   }
 
   const totalPages = Math.max(1, Math.ceil(logs.total / appState.pageSize));

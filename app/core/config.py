@@ -12,7 +12,7 @@ import time
 import traceback
 from typing import Any, Callable, Optional
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 5
 SOURCE_LABEL = {"antigravity": "IDE", "antigravity-cli": "CLI"}
 DEFAULT_ACCOUNT = {"alias": "", "hidden": False}
 EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")

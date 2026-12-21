@@ -25,6 +25,7 @@ import {
   loadAccountDetail,
   renderDetailHeader,
   toggleDetailSizeMenu,
+  toggleColumnsMenu,
   initAccountDetail,
 } from './components/account-detail.js';
 import {
@@ -203,6 +204,7 @@ initHeaderMenus({
   onSetView: (view, save) => setViewMode(view, save, renderAppSettings),
   onCloseDetailSizeMenu: () => toggleDetailSizeMenu(false),
   onCloseListSizeMenu: () => toggleListSizeMenu(false),
+  onCloseColumnsMenu: () => toggleColumnsMenu(false),
 });
 
 // Background timers

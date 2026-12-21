@@ -588,6 +588,55 @@ class TokenModeAndUnassigned(unittest.TestCase):
         finally:
             c.close()
 
+    def test_account_logs_and_models_include_effort(self):
+        from core.storage import parse_duration_ms
+        # protobuf Duration: field 1 (seconds=2 -> 0x08 0x02), field 2 (nanos=500000000 -> 0x10 ...)
+        self.assertEqual(parse_duration_ms(b"\x08\x02\x10\x80\x88\xb5\xee\x01"), 2500)
+        self.assertEqual(parse_duration_ms(b""), 0)
+
+        now = int(time.time())
+        c = self.app.db.connect()
+        try:
+            c.executescript(SCHEMA)
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,effort,inp,out,cw,cr,ctx,ctxmax,ttft_ms,gen_ms,think,acct) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("c1", 0, now - 60, "IDE", "Gemini Neon", "High", 10, 200, 0, 100, 12000, 200000, 1500, 2500, 50, "e@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,effort,inp,out,cw,cr,ctx,ctxmax,ttft_ms,gen_ms,think,acct) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("c1", 1, now - 30, "IDE", "Gemini Neon", "Medium", 15, 25, 0, 150, 20000, 200000, 0, 0, 0, "e@x.com"),
+            )
+            c.execute(
+                "INSERT INTO gen(conv,idx,ts,source,model,effort,inp,out,cw,cr,ctx,ctxmax,ttft_ms,gen_ms,think,acct) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                ("c2", 0, now - 10, "CLI", "Gemini Helium", "", 5, 10, 0, 50, 4000, 100000, 1000, 1000, 0, "e@x.com"),
+            )
+            c.commit()
+        finally:
+            c.close()
+
+        logs = self.app.db.account_logs("e@x.com", "all", 0, 0, 10)
+        self.assertEqual(logs["total"], 3)
+        self.assertEqual([r["effort"] for r in logs["rows"]], ["", "Medium", "High"])
+        self.assertEqual([r["idx"] for r in logs["rows"]], [0, 1, 0])
+        self.assertEqual([r["ctx"] for r in logs["rows"]], [4000, 20000, 12000])
+        self.assertEqual([r["ctxmax"] for r in logs["rows"]], [100000, 200000, 200000])
+        self.assertEqual([r["ttft_ms"] for r in logs["rows"]], [1000, 0, 1500])
+        self.assertEqual([r["gen_ms"] for r in logs["rows"]], [1000, 0, 2500])
+        self.assertEqual([r["think"] for r in logs["rows"]], [0, 0, 50])
+
+        detail = self.app.db.account_detail("e@x.com", "all", 0)
+        by_key = {(m["model"], m["effort"]): m for m in detail["models"]}
+        self.assertEqual(set(by_key), {("Gemini Neon", "High"), ("Gemini Neon", "Medium"), ("Gemini Helium", "")})
+        self.assertEqual(by_key[("Gemini Neon", "High")]["ctx_avg"], 12000)
+        self.assertEqual(by_key[("Gemini Neon", "High")]["ctx_max"], 12000)
+        self.assertEqual(by_key[("Gemini Neon", "High")]["speed_tps"], 50.0)
+        self.assertEqual(by_key[("Gemini Neon", "High")]["ttft_avg_ms"], 1500)
+        self.assertEqual(by_key[("Gemini Neon", "High")]["think"], 50)
+        self.assertIsNone(by_key[("Gemini Neon", "Medium")]["speed_tps"])
+
     def test_close_windows_closes_hwnd_and_terminates_view_proc(self):
         class DummyProc:
             def __init__(self):
@@ -914,7 +963,7 @@ class TestUpdateMechanism(unittest.TestCase):
         try:
             c.executescript(SCHEMA)
             c.execute("INSERT OR REPLACE INTO files VALUES('f1', 1.0, 10)")
-            c.execute("INSERT OR REPLACE INTO gen VALUES('c1',0,100,'m1','IDE',1,2,0,0,0,0,'u@x.com')")
+            c.execute("INSERT OR REPLACE INTO gen VALUES('c1',0,100,'m1','','IDE',1,2,0,0,0,0,0,0,0,'u@x.com')")
             c.commit()
         finally:
             c.close()

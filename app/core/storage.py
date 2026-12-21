@@ -16,8 +16,9 @@ from core.config import ErrorLogger, SCHEMA_VERSION, SOURCE_LABEL, DEFAULT_ACCOU
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT);
-CREATE TABLE IF NOT EXISTS gen(conv TEXT, idx INT, ts INT, model TEXT, source TEXT,
-  inp INT, out INT, cw INT, cr INT, ctx INT, ctxmax INT, acct TEXT, PRIMARY KEY(conv, idx)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS gen(conv TEXT, idx INT, ts INT, model TEXT, effort TEXT DEFAULT '', source TEXT,
+  inp INT, out INT, cw INT, cr INT, ctx INT, ctxmax INT,
+  ttft_ms INT DEFAULT 0, gen_ms INT DEFAULT 0, think INT DEFAULT 0, acct TEXT, PRIMARY KEY(conv, idx)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS gen_ts ON gen(ts);
 CREATE INDEX IF NOT EXISTS gen_acct ON gen(acct, ts);
 CREATE TABLE IF NOT EXISTS auth(ts INT, email TEXT, src TEXT, file TEXT);
@@ -102,6 +103,18 @@ def parse_duration(s: str) -> int:
     return int((m and (int(m[1] or 0) * 3600 + int(m[2] or 0) * 60 + float(m[3] or 0))) or 0)
 
 
+def parse_duration_ms(raw: bytes) -> int:
+    """Giải mã protobuf google.protobuf.Duration thành mili-giây nguyên."""
+    if not raw:
+        return 0
+    f = parse_protobuf_fields(raw)
+    sec = first_field(f, 1, 0) or 0
+    nanos = first_field(f, 2, 0) or 0
+    if sec < 0 or nanos < 0:
+        return 0
+    return int(round(sec * 1000 + nanos / 1_000_000))
+
+
 def parse_conv_file(path: str, source: str) -> list[tuple[Any, ...]]:
     """Đọc các lượt gọi model từ file SQLite hội thoại của Antigravity."""
     conv = os.path.basename(path)[:-3]
@@ -120,13 +133,18 @@ def parse_conv_file(path: str, source: str) -> list[tuple[Any, ...]]:
             m = parse_protobuf_fields(first_field(parse_protobuf_fields(data), 1, b""))
             u = parse_protobuf_fields(first_field(m, 4, b""))
             cx = parse_protobuf_fields(first_field(parse_protobuf_fields(first_field(m, 9, b"")), 10, b""))
-            name = (first_field(m, 21, b"") or first_field(m, 19, b"")).decode("utf-8", "replace")
-            name = re.sub(r"\s*\(.*?\)\s*$", "", name) or "model-%s" % first_field(u, 1, "?")
+            raw_name = (first_field(m, 21, b"") or first_field(m, 19, b"")).decode("utf-8", "replace").strip()
+            effort_match = re.search(r"\s*\(([^()]*)\)\s*$", raw_name)
+            effort = effort_match.group(1).strip() if effort_match else ""
+            name = re.sub(r"\s*\([^()]*\)\s*$", "", raw_name).strip() or "model-%s" % first_field(u, 1, "?")
             ts = stamps[round(k * (len(stamps) - 1) / max(1, nrows - 1))] if stamps else fallback
             rows.append((
-                conv, idx, ts, name, SOURCE_LABEL.get(source, source),
+                conv, idx, ts, name, effort, SOURCE_LABEL.get(source, source),
                 first_field(u, 2, 0), first_field(u, 3, 0), first_field(u, 4, 0), first_field(u, 5, 0),
                 first_field(cx, 1, 0), first_field(cx, 4, 0),
+                parse_duration_ms(first_field(m, 11, b"")),
+                parse_duration_ms(first_field(m, 12, b"")),
+                first_field(u, 9, 0) or 0,
             ))
         return rows
     finally:
@@ -376,14 +394,32 @@ class UsageDatabase:
                 series.append([t] + buckets.get(t, [0, 0]))
                 t += step
             out["series"], out["step"] = series, step
-            out["models"] = [
-                dict(zip(("model", "requests", "input", "output", "cache_write", "cache_read", "last"), r))
-                for r in c.execute(
-                    "SELECT model, COUNT(*), SUM(inp), SUM(out), SUM(cw), SUM(cr), MAX(ts) "
-                    "FROM gen WHERE acct=? AND ts>=? AND ts<? GROUP BY model ORDER BY COUNT(*) DESC",
-                    (email, a, b),
-                )
-            ]
+            out["models"] = []
+            for r in c.execute(
+                "SELECT model, effort, COUNT(*), SUM(inp), SUM(out), SUM(cw), SUM(cr), "
+                "ROUND(AVG(ctx)), MAX(ctx), MAX(ts), SUM(think), "
+                "SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN out ELSE 0 END), "
+                "SUM(CASE WHEN ttft_ms + gen_ms > 0 THEN ttft_ms + gen_ms ELSE 0 END), "
+                "ROUND(AVG(CASE WHEN ttft_ms > 0 THEN ttft_ms END)) "
+                "FROM gen WHERE acct=? AND ts>=? AND ts<? GROUP BY model, effort ORDER BY COUNT(*) DESC",
+                (email, a, b),
+            ):
+                speed_out, speed_ms = r[11] or 0, r[12] or 0
+                out["models"].append({
+                    "model": r[0],
+                    "effort": r[1],
+                    "requests": r[2],
+                    "input": r[3],
+                    "output": r[4],
+                    "cache_write": r[5],
+                    "cache_read": r[6],
+                    "ctx_avg": r[7],
+                    "ctx_max": r[8],
+                    "last": r[9],
+                    "think": r[10] or 0,
+                    "speed_tps": round(speed_out / (speed_ms / 1000.0), 1) if speed_ms > 0 else None,
+                    "ttft_avg_ms": int(r[13]) if r[13] else 0,
+                })
             return out
         finally:
             c.close()
@@ -397,11 +433,13 @@ class UsageDatabase:
             tt = self.titles()
             rows = [
                 {
-                    "ts": r[0], "source": r[1], "model": r[2], "conv": tt.get(r[3]) or "(không tên)",
-                    "input": r[4], "output": r[5], "cache_write": r[6], "cache_read": r[7],
+                    "ts": r[0], "source": r[1], "model": r[2], "effort": r[3] or "", "conv": tt.get(r[4]) or "(không tên)",
+                    "input": r[5], "output": r[6], "cache_write": r[7], "cache_read": r[8],
+                    "idx": r[9], "ctx": r[10] or 0, "ctxmax": r[11] or 0,
+                    "ttft_ms": r[12] or 0, "gen_ms": r[13] or 0, "think": r[14] or 0,
                 }
                 for r in c.execute(
-                    "SELECT ts, source, model, conv, inp, out, cw, cr FROM gen "
+                    "SELECT ts, source, model, effort, conv, inp, out, cw, cr, idx, ctx, ctxmax, ttft_ms, gen_ms, think FROM gen "
                     "WHERE acct=? AND ts>=? AND ts<? ORDER BY ts DESC, idx DESC LIMIT ? OFFSET ?",
                     (email, a, b, size, page * size),
                 )
@@ -415,11 +453,11 @@ class UsageDatabase:
         a, b = range_bounds(rng, tz, int(time.time()))
         buf = io.StringIO()
         w = csv.writer(buf)
-        w.writerow(["time", "source", "conversation", "model", "input", "output", "cache_write", "cache_read"])
+        w.writerow(["time", "source", "conversation", "step", "model", "effort", "input", "output", "think", "cache_write", "cache_read", "ctx", "ctxmax", "ttft_ms", "gen_ms"])
         c = self.connect()
         try:
             for r in c.execute(
-                "SELECT ts, source, conv, model, inp, out, cw, cr FROM gen "
+                "SELECT ts, source, conv, idx, model, effort, inp, out, think, cw, cr, ctx, ctxmax, ttft_ms, gen_ms FROM gen "
                 "WHERE acct=? AND ts>=? AND ts<? ORDER BY ts",
                 (email, a, b),
             ):
@@ -552,7 +590,7 @@ class LogScanner:
                             new_ide_convs.append(conv)
                         with conn:
                             conn.execute("DELETE FROM gen WHERE conv=?", (conv,))
-                            conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
+                            conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
                             conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
                             known[p] = (mt, sz)
                     except Exception:
