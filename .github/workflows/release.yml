@@ -102,6 +102,8 @@ jobs:
             Write-Error "Release $tag da ton tai (Immutable Release — khong duoc ghi de)."
             exit 1
           }
+          $global:LASTEXITCODE = 0
+          Write-Host "Release $tag chua ton tai — tiep tuc phat hanh."
 
       - name: Commit, tag, and push version bump
         if: github.event_name == 'workflow_dispatch'
