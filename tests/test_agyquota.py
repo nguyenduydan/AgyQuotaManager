@@ -1335,6 +1335,20 @@ class TestQuotaHttpServer(unittest.TestCase):
         self.assertEqual(self.refreshed, 1)
         c4, _ = self._raw_req("POST", "/api/rescan", headers={"Content-Type": "application/json", "X-Agy-Token": "tok-secret-123", "Content-Length": "-1"})
         self.assertEqual(c4, 413)
+        import http.client, time
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=3)
+        try:
+            conn.putrequest("POST", "/api/rescan")
+            conn.putheader("Content-Type", "application/json")
+            conn.putheader("Content-Length", "2")
+            conn.endheaders()
+            time.sleep(0.002)
+            conn.send(b"{}")
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 403)
+        finally:
+            conn.close()
 
     def test_500_hides_internal_exception_details(self):
         self.fail_accounts = True

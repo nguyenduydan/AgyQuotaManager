@@ -162,6 +162,22 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
             app.logger.write(f"GET {self.path}: {e}", exc=e)
             return self._send(500, {"error": "Lỗi máy chủ nội bộ"})
 
+    def _drain_body(self) -> None:
+        try:
+            n = int(self.headers.get("Content-Length", 0))
+        except (ValueError, TypeError):
+            return
+        if n <= 0 or n > 10_000:
+            return
+        old_timeout = self.connection.gettimeout()
+        try:
+            self.connection.settimeout(0.5)
+            self.rfile.read(n)
+        except OSError:
+            pass
+        finally:
+            self.connection.settimeout(old_timeout)
+
     def do_POST(self) -> None:
         app = self.server.app
         origin = self.headers.get("Origin")
@@ -173,6 +189,7 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
             or "application/json" not in (self.headers.get("Content-Type") or "")
             or (expected_token and not hmac.compare_digest(token, expected_token))
         ):
+            self._drain_body()
             return self._send(403, {"error": "forbidden"})
         try:
             path = urlparse(self.path).path
