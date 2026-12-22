@@ -658,6 +658,13 @@ class LogScanner:
         self.rescan_event = threading.Event()
         self._known: Optional[dict[str, tuple[float, int]]] = None
         self._last_ide: Optional[str] = None
+        self._logged_keys: set[str] = set()
+
+    def _log_once(self, key: str, msg: str, level: str = "WARN", exc: Any = None) -> None:
+        if key in self._logged_keys:
+            return
+        self._logged_keys.add(key)
+        self.logger.write(msg, exc=exc, level=level, tag="scanner")
 
     def get_status(self) -> dict[str, Any]:
         with self._lock:
@@ -668,17 +675,24 @@ class LogScanner:
             self.status.update(last_scan=0, errors=0)
             self._known = None
             self._last_ide = None
+            self._logged_keys.clear()
 
     def trigger(self) -> None:
         self.rescan_event.set()
 
-    @staticmethod
-    def _scan_dir(gemini_dir: str, sub: str, ext: str, known: dict[str, tuple[float, int]]) -> list[tuple[float, int, str]]:
+    def _scan_dir(
+        self,
+        gemini_dir: str,
+        sub: str,
+        ext: str,
+        known: dict[str, tuple[float, int]],
+    ) -> list[tuple[float, int, str]]:
         """Quét nhanh thư mục con bằng os.scandir để tránh syscall os.stat dư thừa."""
         out: list[tuple[float, int, str]] = []
         try:
             top_entries = list(os.scandir(gemini_dir))
-        except OSError:
+        except OSError as e:
+            self._log_once(f"scandir:{gemini_dir}:{e.errno}", f"Không quét được thư mục nguồn ({gemini_dir}): {e}", level="WARN")
             return out
         for acct_dir in top_entries:
             if not acct_dir.is_dir(follow_symlinks=False):
@@ -691,7 +705,8 @@ class LogScanner:
                             continue
                         try:
                             st = entry.stat(follow_symlinks=False)
-                        except OSError:
+                        except OSError as e:
+                            self._log_once(f"stat:{entry.path}:{e.errno}", f"Không đọc được metadata file ({entry.path}): {e}", level="WARN")
                             continue
                         if known.get(entry.path) != (st.st_mtime, st.st_size):
                             out.append((st.st_mtime, st.st_size, entry.path))
@@ -752,9 +767,10 @@ class LogScanner:
                             conn.executemany("INSERT INTO exhaust VALUES(?,?,?,?)", ex)
                             conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
                             known[p] = (mt, sz)
-                    except Exception:
+                    except Exception as e:
                         with self._lock:
                             self.status["errors"] += 1
+                        self._log_once(f"log:{p}:{mt}:{sz}", f"parse_log_file failed ({p}): {e}", level="ERROR", exc=e)
                     n += 1
                     with self._lock:
                         self.status["done"] = n
@@ -772,9 +788,10 @@ class LogScanner:
                             conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
                             conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
                             known[p] = (mt, sz)
-                    except Exception:
+                    except Exception as e:
                         with self._lock:
                             self.status["errors"] += 1
+                        self._log_once(f"conv:{p}:{mt}:{sz}", f"parse_conv_file failed ({p}): {e}", level="ERROR", exc=e)
                     n += 1
                     with self._lock:
                         self.status["done"] = n
@@ -805,6 +822,25 @@ class LogScanner:
             if not logs and not convs and ide_changed:
                 with conn:
                     conn.execute(f"UPDATE gen SET acct={ACCT_EXPR}")
+
+            if not logs and not convs and not known and os.path.isdir(self.db.gemini_dir):
+                self._log_once(
+                    f"empty:{self.db.gemini_dir}",
+                    f"Không tìm thấy file log/*.log hoặc conversations/*.db trong {self.db.gemini_dir}",
+                    level="WARN",
+                )
+            else:
+                total_gen = conn.execute("SELECT COUNT(*) FROM gen").fetchone()[0]
+                unbound = conn.execute("SELECT COUNT(*) FROM gen WHERE acct IS NULL OR acct=''").fetchone()[0]
+                if unbound > 0:
+                    auth_rows = conn.execute("SELECT COUNT(*) FROM auth").fetchone()[0]
+                    convacct_rows = conn.execute("SELECT COUNT(*) FROM convacct").fetchone()[0]
+                    self._log_once(
+                        f"unbound:{total_gen}:{unbound}:{auth_rows}:{convacct_rows}:{bool(ide)}",
+                        f"Có {unbound}/{total_gen} lượt gọi chưa gán được tài khoản "
+                        f"(auth={auth_rows}, convacct={convacct_rows}, ide_storage={bool(ide)})",
+                        level="WARN",
+                    )
 
             with self._lock:
                 self.status.update(scanning=False, last_scan=int(time.time()))

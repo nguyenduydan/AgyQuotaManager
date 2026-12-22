@@ -1184,6 +1184,37 @@ class TestUpdateMechanism(unittest.TestCase):
             c.close()
         self.assertEqual(accts, {"new@x.com"})
 
+    def test_scanner_logs_parse_error_and_unbound_once(self):
+        import sqlite3
+
+        gem = os.path.join(self.tmp, "gemini")
+        conv_dir = os.path.join(gem, "antigravity", "conversations")
+        os.makedirs(conv_dir, exist_ok=True)
+        # DB hỏng để kích hoạt lỗi parse_conv_file
+        bad_db = os.path.join(conv_dir, "broken.db")
+        with open(bad_db, "wb") as f:
+            f.write(b"not a sqlite db")
+        # DB hợp lệ nhưng không có auth/log nên acct sẽ rỗng
+        good_db = os.path.join(conv_dir, "unbound.db")
+        sc = sqlite3.connect(good_db)
+        sc.execute("CREATE TABLE steps (idx INT, metadata BLOB)")
+        sc.execute("CREATE TABLE gen_metadata (idx INT, data BLOB)")
+        sc.execute("INSERT INTO gen_metadata VALUES (0, X'')")
+        sc.commit()
+        sc.close()
+
+        db = UsageDatabase(self.cfg.db_path, gem, os.path.join(self.tmp, "missing.json"))
+        db.init_schema()
+        scanner = LogScanner(db, self.logger)
+        scanner.scan_once()
+        scanner.scan_once()
+
+        with open(self.cfg.app_log_path, encoding="utf-8") as f:
+            content = f.read()
+        self.assertEqual(content.count("parse_conv_file failed"), 1)
+        self.assertIn("broken.db", content)
+        self.assertEqual(content.count("chưa gán được tài khoản"), 1)
+
     def test_update_sse_payload_validation_and_cooldown(self):
         from core.updater import UpdateService
         upd = UpdateService(self.cfg, SettingsStore(self.cfg.settings_path, self.logger), self.logger)
