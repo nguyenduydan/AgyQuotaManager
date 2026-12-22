@@ -584,6 +584,9 @@ export function initModals(hooks) {
     try {
       await apiPost('/api/clear-data', {});
       appState.quotaKey = '';
+      appState.detailKey = null;
+      appState.page = 0;
+      appState.range = 'today';
       appState.detail = null;
       appState.logs = null;
       resetClearDataButton();

@@ -96,6 +96,7 @@ async function loadAccountList() {
     if ($('#autoMenu').hidden) {
       setAutoRefreshValue(data.status.refresh_minutes);
     }
+    scheduleAutoRefresh(data.status);
 
     updateBootOverlay(data.status, data.accounts);
     renderUpcomingResets();
@@ -225,6 +226,7 @@ initHeaderMenus({
   onOpenAccountDialog: openAccountDialog,
   onOpenLogin: (hint) => openLoginDialog(hint, modalHooks),
   onSetView: (view, save) => setViewMode(view, save, renderAppSettings),
+  onRefreshIntervalChange: (minutes) => scheduleAutoRefresh({ refresh_minutes: minutes }),
   onCloseDetailSizeMenu: () => toggleDetailSizeMenu(false),
   onCloseListSizeMenu: () => toggleListSizeMenu(false),
   onCloseColumnsMenu: () => toggleColumnsMenu(false),
@@ -251,16 +253,38 @@ setInterval(() => {
   });
 }, 1000);
 
-loadAccountList();
-setInterval(() => {
-  if (networkState.offline) return;
-  loadAccountList();
-  if (appState.selectedEmail !== null) {
-    loadAccountDetail(false).catch(() => {});
-  } else if (isStatsOpen()) {
-    loadStatsView(false).catch(() => {});
+let autoRefreshTimer = null;
+
+function scheduleAutoRefresh(status) {
+  if (autoRefreshTimer) {
+    clearTimeout(autoRefreshTimer);
+    autoRefreshTimer = null;
   }
-}, 15000);
+  const minutes = Number(status && status.refresh_minutes) || 0;
+  if (minutes <= 0) return;
+
+  const nowSec = Date.now() / 1000;
+  const quotaNext = Number(status && status.quota_next) || 0;
+  const delayMs = quotaNext
+    ? Math.max(2000, (quotaNext - nowSec) * 1000 + 2000)
+    : minutes * 60 * 1000;
+
+  autoRefreshTimer = setTimeout(() => {
+    autoRefreshTimer = null;
+    if (networkState.offline) {
+      scheduleAutoRefresh(status);
+      return;
+    }
+    loadAccountList();
+    if (appState.selectedEmail !== null) {
+      loadAccountDetail(false).catch(() => {});
+    } else if (isStatsOpen()) {
+      loadStatsView(false).catch(() => {});
+    }
+  }, delayMs);
+}
+
+loadAccountList();
 
 // Window & desktop app guards
 addEventListener('resize', () => {

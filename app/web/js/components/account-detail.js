@@ -843,11 +843,13 @@ export async function loadAccountDetail(animate) {
 
 export function openAccountDetail(email) {
   appState.selectedEmail = email;
+  appState.range = 'today';
   appState.page = 0;
   appState.tab = 'logs';
   appState.detail = null;
   appState.quotaKey = null;
   appState.detailKey = null;
+  detailMetric = 'tokens';
   detailYear = null;
   renderDetailSkeleton();
   runViewTransition(() => {

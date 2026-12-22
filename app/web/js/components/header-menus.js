@@ -225,6 +225,7 @@ export function initHeaderMenus(hooks) {
     try {
       const res = await apiPost('/api/settings', { refresh_minutes: nextVal });
       showToast(res.refresh_minutes ? `Tự động làm mới quota mỗi ${res.refresh_minutes} phút` : 'Đã tắt tự động làm mới');
+      if (hooks.onRefreshIntervalChange) hooks.onRefreshIntervalChange(res.refresh_minutes);
       hooks.onReloadList();
     } catch (err) {
       setAutoRefreshValue(prevVal);
