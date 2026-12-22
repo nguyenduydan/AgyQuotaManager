@@ -1,6 +1,12 @@
 # Changelog
 
 All notable changes to **Agy Quota** are automatically generated from Conventional Commits.
+## [1.9.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.9.0...v1.9.1) - 2026-12-22
+
+### Bug Fixes
+
+- **storage:** Ghi log lỗi quét và cảnh báo lượt gọi chưa gán tài khoản ([41c0e7a](https://github.com/nguyenduydan/AgyQuotaManager/commit/41c0e7a8e2ab92dac0de4d9696c0f8e54cac3aad))
+- **ui:** Reset chi tiết tài khoản và đồng bộ lịch tự động làm mới ([f48afa9](https://github.com/nguyenduydan/AgyQuotaManager/commit/f48afa9946b67acb0543cbf259a6e626f38cc7ed))
 ## [1.9.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.1...v1.9.0) - 2026-12-22
 
 ### Features
