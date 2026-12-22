@@ -69,11 +69,12 @@ class AppConfig:
 
     @classmethod
     def from_base(cls, base_dir: str, app_version: str = "1.8.0") -> "AppConfig":
-        """Khởi tạo cấu hình từ thư mục app/."""
+        """Khởi tạo cấu hình từ thư mục app/ (tách biệt dữ liệu dev khi AGYQUOTA_DEV=1)."""
         base = os.path.abspath(base_dir)
         root = os.path.dirname(base)
-        data = os.path.join(root, "data")
-        log_dir = os.path.join(root, "log")
+        is_dev = os.environ.get("AGYQUOTA_DEV") == "1"
+        data = os.path.join(root, "data-dev" if is_dev else "data")
+        log_dir = os.path.join(root, "log-dev" if is_dev else "log")
         return cls(
             base_dir=base,
             root_dir=root,
@@ -88,6 +89,7 @@ class AppConfig:
             gemini_dir=os.path.join(os.path.expanduser("~"), ".gemini"),
             app_storage_path=os.path.join(os.environ.get("APPDATA", ""), "Antigravity", "app_storage.json"),
             agy_default=os.path.join(os.environ.get("LOCALAPPDATA", ""), "agy", "bin", "agy.exe"),
+            port=8766 if is_dev else 8765,
             app_version=app_version,
         )
 

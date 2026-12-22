@@ -71,10 +71,10 @@ def _find_csc():
     raise FileNotFoundError("Khong tim thay csc.exe (.NET Framework 4.x)")
 
 
-def build_exe(out_path=None):
+def build_exe(out_path=None, icon_path=None):
     out_path = out_path or os.path.join(BASE, "AgyQuota.exe")
     cs = os.path.join(BASE, "scripts", "launcher.cs")
-    ico = ensure_icon()
+    ico = ensure_icon(icon_path) if icon_path else ensure_icon()
     wv2 = ensure_webview2()
     csc = _find_csc()
     asm_ver = ".".join((APP_VERSION.split(".") + ["0", "0", "0"])[:3]) + ".0"
@@ -106,20 +106,21 @@ def build_exe(out_path=None):
             os.unlink(tf.name)
 
 
-def build_zip(out_dir=None):
-    exe_path = os.path.join(BASE, "AgyQuota.exe")
+def build_zip(out_dir=None, exe_path=None, icon_path=None):
+    exe_path = exe_path or os.path.join(BASE, "AgyQuota.exe")
     cs_path = os.path.join(BASE, "scripts", "launcher.cs")
     if not os.path.exists(exe_path) or os.path.getmtime(exe_path) < os.path.getmtime(cs_path):
-        build_exe(exe_path)
+        build_exe(exe_path, icon_path=icon_path)
     out_dir = out_dir or os.path.join(BASE, "dist")
     os.makedirs(out_dir, exist_ok=True)
     zip_path = os.path.join(out_dir, f"AgyQuota-v{APP_VERSION}-win.zip")
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         for rel in release_files():
-            src = os.path.join(BASE, rel)
+            arc = rel.replace("\\", "/")
+            src = exe_path if arc == "AgyQuota.exe" else os.path.join(BASE, rel)
             if not os.path.exists(src):
                 raise FileNotFoundError(f"Thieu file release: {rel}")
-            zf.write(src, arcname=rel.replace("\\", "/"))
+            zf.write(src, arcname=arc)
     return zip_path
 
 

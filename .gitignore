@@ -1,6 +1,10 @@
 data/
 log/
+data-dev/
+log-dev/
 __pycache__/
+.pytest_cache/
+.aiops/
 dist/
 *.zip
 *.pyc

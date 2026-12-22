@@ -491,8 +491,17 @@ class TrayManager:
         self.s32: Optional[Any] = None
 
     def register_app_identity(self) -> None:
-        """Đăng ký AUMID cho thông báo Windows Toast/Balloon."""
+        """Đăng ký AUMID cho thông báo Windows Toast/Balloon (bỏ qua ghi Registry/shortcut khi dev)."""
         if sys.platform != "win32":
+            return
+        try:
+            s32 = ctypes.windll.shell32
+            s32.SetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.c_wchar_p]
+            s32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
+            s32.SetCurrentProcessExplicitAppUserModelID(self.config.app_aumid)
+        except Exception:
+            pass
+        if os.environ.get("AGYQUOTA_DEV") == "1":
             return
         ico = ensure_icon(self.config.app_icon_path)
         try:
@@ -502,13 +511,6 @@ class TrayManager:
                 winreg.SetValueEx(k, "IconUri", 0, winreg.REG_SZ, ico)
                 winreg.SetValueEx(k, "IconBackgroundColor", 0, winreg.REG_SZ, "FF1F2024")
         except OSError:
-            pass
-        try:
-            s32 = ctypes.windll.shell32
-            s32.SetCurrentProcessExplicitAppUserModelID.argtypes = [ctypes.c_wchar_p]
-            s32.SetCurrentProcessExplicitAppUserModelID.restype = ctypes.c_long
-            s32.SetCurrentProcessExplicitAppUserModelID(self.config.app_aumid)
-        except Exception:
             pass
         threading.Thread(
             target=ensure_start_menu_shortcut,

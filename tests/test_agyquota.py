@@ -216,7 +216,9 @@ class AppSettingsAndRelease(unittest.TestCase):
             self.store.save_app_settings({"ui_view": "grid"})
 
     def test_build_release_zip_excludes_data(self):
-        zp = build_release.build_zip(self.tmp)
+        tmp_exe = os.path.join(self.tmp, "AgyQuota.exe")
+        tmp_ico = os.path.join(self.tmp, "app.ico")
+        zp = build_release.build_zip(self.tmp, exe_path=tmp_exe, icon_path=tmp_ico)
         self.assertTrue(os.path.exists(zp))
         with zipfile.ZipFile(zp) as zf:
             names = set(zf.namelist())
@@ -271,7 +273,10 @@ class AppSettingsAndRelease(unittest.TestCase):
         with open(os.path.join(ROOT, "app", "web", "index.html"), encoding="utf-8") as f:
             html = f.read()
         self.assertNotIn("st.version||'1.0.0'", html)
-        exe_out = build_release.build_exe(os.path.join(self.tmp, "AgyQuota_test.exe"))
+        exe_out = build_release.build_exe(
+            os.path.join(self.tmp, "AgyQuota_test.exe"),
+            icon_path=os.path.join(self.tmp, "app.ico"),
+        )
         self.assertTrue(os.path.exists(exe_out))
 
     def test_launcher_loads_webview2_with_motw(self):
@@ -280,7 +285,10 @@ class AppSettingsAndRelease(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         proc = None
         try:
-            exe = build_release.build_exe(os.path.join(tmp, "AgyQuota.exe"))
+            exe = build_release.build_exe(
+                os.path.join(tmp, "AgyQuota.exe"),
+                icon_path=os.path.join(tmp, "app.ico"),
+            )
             wv2_dst = os.path.join(tmp, "app", "webview2")
             os.makedirs(wv2_dst, exist_ok=True)
             for name in build_release.WV2_FILES.values():
@@ -405,6 +413,20 @@ class ErrorLogging(unittest.TestCase):
         self.assertLessEqual(os.path.getsize(self.app_log), 300000)
         with open(self.app_log, encoding="utf-8") as f:
             self.assertIn("sau xoay vong", f.read())
+
+    def test_dev_config_separates_data_log_and_port(self):
+        app_dir = os.path.join(self.tmp, "app")
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("AGYQUOTA_DEV", None)
+            prod = AppConfig.from_base(app_dir, "1.9.0")
+        with mock.patch.dict(os.environ, {"AGYQUOTA_DEV": "1"}, clear=False):
+            dev = AppConfig.from_base(app_dir, "1.9.0")
+        self.assertEqual(os.path.basename(prod.data_dir), "data")
+        self.assertEqual(os.path.basename(prod.log_dir), "log")
+        self.assertEqual(prod.port, 8765)
+        self.assertEqual(os.path.basename(dev.data_dir), "data-dev")
+        self.assertEqual(os.path.basename(dev.log_dir), "log-dev")
+        self.assertEqual(dev.port, 8766)
 
     def test_session_log_filename_and_prune(self):
         cfg = AppConfig.from_base(os.path.join(self.tmp, "app"), "1.4.0")
