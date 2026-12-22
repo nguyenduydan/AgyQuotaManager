@@ -1,184 +1,101 @@
 # Changelog
 
-Mọi thay đổi đáng chú ý của **Agy Quota** được ghi lại theo chuẩn [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) và [Semantic Versioning](https://semver.org/).
+All notable changes to **Agy Quota** are automatically generated from Conventional Commits.
+## [1.9.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.1...v1.9.0) - 2026-12-22
 
-## [Unreleased]
+### Features
 
-## [1.8.1] - 2026-12-17
+- **ui:** Thêm trang Tổng hợp, filter KPI đổi chart và heatmap 12 tháng ([3272d01](https://github.com/nguyenduydan/AgyQuotaManager/commit/3272d01be2e3598c233534ca6722dbff41f44b15))
+- **ui:** Thêm cột Effort, Context, tốc độ tok/s và menu ẩn/hiện cột ([48cfc05](https://github.com/nguyenduydan/AgyQuotaManager/commit/48cfc0534fd1e8ad36a77a4af891855012cd11de))
+- **ui:** Tách Web UI sang ES Modules/CSS, đồng bộ animation/responsive, thêm Reload UI dev và git hooks ([aabac8c](https://github.com/nguyenduydan/AgyQuotaManager/commit/aabac8cad48b9bd5ac59e2c6d63c0702ceda8a5e))
+- **dev:** Thêm scripts/dev.py tự reload backend và tự build AgyQuota.exe không khóa file ([4c1351b](https://github.com/nguyenduydan/AgyQuotaManager/commit/4c1351b8d815c3e4fc9303bbbf1a5da730399b84))
 
-### Thay đổi
-- fix(ui): nút cài đặt ở chế độ Danh sách mở hộp thoại tài khoản
-- fix(ui): mở menu thả xuống sẽ tự đóng các menu khác
-- fix(ui): badge Sắp hồi đếm theo tài khoản thay vì nhóm quota
-- fix(ui): tính đúng thời điểm hồi quota và luôn hiện thời gian reset trong Danh sách
-- ci(release): cho phép chọn auto/patch/minor/major khi chạy Release
-- fix(release): nhận diện footer BREAKING CHANGE khi bump auto
-- fix(install): timeout 180s khi cài agy thực sự kill tiến trình treo
-- fix(login): giữ profile cũ cho tới khi thay profile mới thành công
-- fix(quota): tránh lỗi duyệt dict khi đang refresh quota song song
-- fix(updater): sửa deadlock khi gọi start/check lúc đang tải bản cập nhật
+### Bug Fixes
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.8.1-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+- **release:** Reset LASTEXITCODE sau khi kiểm tra immutable tag chưa tồn tại ([12c38fd](https://github.com/nguyenduydan/AgyQuotaManager/commit/12c38fdba7568a39b4860196b0a324840ea465c2))
+- **server:** Đọc bỏ request body trước khi trả 403 tránh WinError 10053 ([951d2c4](https://github.com/nguyenduydan/AgyQuotaManager/commit/951d2c4facec4855e0a80bc6014ce3683cbadbbc))
+- **launcher:** Mở rộng tìm Python dự phòng và bỏ track binary AgyQuota.exe ([9fa0645](https://github.com/nguyenduydan/AgyQuotaManager/commit/9fa06454f6b5fcd3a221a3a3c63ce12cc572b3a8))
+- **ui:** Sửa menu chuột phải chuyển giao diện, chu kỳ làm mới động và đóng menu ([bafdd1c](https://github.com/nguyenduydan/AgyQuotaManager/commit/bafdd1c8b065c95088a3056be106add510a702aa))
+- **security:** Fail-closed SHA-256, rollback updater và siết bảo mật local API ([aca92f2](https://github.com/nguyenduydan/AgyQuotaManager/commit/aca92f299f27bdaf480808fa476d96e9c6226019))
+## [1.8.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.0...v1.8.1) - 2026-12-17
 
-## [1.8.0] - 2026-12-17
+### Bug Fixes
 
-### Thay đổi
-- feat(ui): thêm popover Sắp hồi quota và cột Hồi quota trong Danh sách
+- **ui:** Nút cài đặt ở chế độ Danh sách mở hộp thoại tài khoản ([625672d](https://github.com/nguyenduydan/AgyQuotaManager/commit/625672d9d4b194700783c79575bfd0420d1cbdfb))
+- **ui:** Mở menu thả xuống sẽ tự đóng các menu khác ([1c8a1e0](https://github.com/nguyenduydan/AgyQuotaManager/commit/1c8a1e0fd616b1d9e9f325474030f78d05276f57))
+- **ui:** Badge Sắp hồi đếm theo tài khoản thay vì nhóm quota ([f67d4bb](https://github.com/nguyenduydan/AgyQuotaManager/commit/f67d4bb58f691b1714feb99947602ee1dd6fccb1))
+- **ui:** Tính đúng thời điểm hồi quota và luôn hiện thời gian reset trong Danh sách ([e8476d1](https://github.com/nguyenduydan/AgyQuotaManager/commit/e8476d1a70c7ba8c1c8130e352f34d36895a3a58))
+- **release:** Nhận diện footer BREAKING CHANGE khi bump auto ([5b28395](https://github.com/nguyenduydan/AgyQuotaManager/commit/5b2839525d1ff55ee3513da70fd3ff3ce4279c15))
+- **install:** Timeout 180s khi cài agy thực sự kill tiến trình treo ([8efb465](https://github.com/nguyenduydan/AgyQuotaManager/commit/8efb46506fa14afb3e87919b7ce744986e8311b4))
+- **login:** Giữ profile cũ cho tới khi thay profile mới thành công ([f4098ba](https://github.com/nguyenduydan/AgyQuotaManager/commit/f4098ba5e94e994b196bfb0c021a3c6df38c209a))
+- **quota:** Tránh lỗi duyệt dict khi đang refresh quota song song ([5e971ea](https://github.com/nguyenduydan/AgyQuotaManager/commit/5e971eaa3346e5d9c69d0df8850015019cda28ed))
+- **updater:** Sửa deadlock khi gọi start/check lúc đang tải bản cập nhật ([ca0faf9](https://github.com/nguyenduydan/AgyQuotaManager/commit/ca0faf92e2593db54ac61f42bf161911b0c41c5c))
+## [1.8.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.7.0...v1.8.0) - 2026-12-17
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.8.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+### Features
 
-## [1.7.0] - 2026-12-17
+- **ui:** Thêm popover Sắp hồi quota và cột Hồi quota trong Danh sách ([c45d39c](https://github.com/nguyenduydan/AgyQuotaManager/commit/c45d39c5657ea4473c0834f7876ff073868aed03))
+## [1.7.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.1...v1.7.0) - 2026-12-17
 
-### Thay đổi
-- perf(core): tối ưu chạy nền, giảm polling cửa sổ và nén dữ liệu data
-- fix(tray): bổ sung import Any trong agyquota.py
-- feat(tray): custom menu chuột phải dark mode kèm trạng thái tài khoản đang dùng
-- fix(ui): căn badge Đang sử dụng cùng hàng với tên tài khoản
-- feat(installer): thêm tùy chọn xóa sạch dữ liệu và log khi gỡ cài đặt
-- feat(ui): hiển thị badge Đang sử dụng và sắp xếp tài khoản đang dùng lên đầu
+### Features
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.7.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+- **tray:** Custom menu chuột phải dark mode kèm trạng thái tài khoản đang dùng ([81d3ce0](https://github.com/nguyenduydan/AgyQuotaManager/commit/81d3ce0dfe3f3bce17c99109119cc48fc4870455))
+- **installer:** Thêm tùy chọn xóa sạch dữ liệu và log khi gỡ cài đặt ([8dfceae](https://github.com/nguyenduydan/AgyQuotaManager/commit/8dfceaeadcf84973defb033b685e7af484daf722))
+- **ui:** Hiển thị badge Đang sử dụng và sắp xếp tài khoản đang dùng lên đầu ([becd8ad](https://github.com/nguyenduydan/AgyQuotaManager/commit/becd8ad90f28b50be3113c154222f8f2dbf396e2))
 
-## [1.6.1] - 2026-12-16
+### Bug Fixes
 
-### Thay đổi
-- chore(release): đổi tên file cài đặt thành AgyQuota-Setup.exe
+- **tray:** Bổ sung import Any trong agyquota.py ([ffa3ab7](https://github.com/nguyenduydan/AgyQuotaManager/commit/ffa3ab7b01ca7461cd725acbde1ae3228b2194a1))
+- **ui:** Căn badge Đang sử dụng cùng hàng với tên tài khoản ([d3c7a2e](https://github.com/nguyenduydan/AgyQuotaManager/commit/d3c7a2e27b53d779e1c0cb4706b3704b6206261f))
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.6.1-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+### Performance
 
-## [1.6.0] - 2026-12-16
+- **core:** Tối ưu chạy nền, giảm polling cửa sổ và nén dữ liệu data ([91cfbcc](https://github.com/nguyenduydan/AgyQuotaManager/commit/91cfbccce104f4fbe213472597cb146ab4b5c842))
+## [1.6.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.5.0...v1.6.0) - 2026-12-16
 
-### Thay đổi
-- fix(ui): tách thanh header và phân bổ đều nội dung trạng thái
-- fix(security): xác thực SHA-256, redirect và chống symlink/zip-bomb khi cập nhật
-- feat(desktop): tự tạo shortcut Start Menu, thêm bộ cài Inno Setup và làm mới README
-- fix: sửa lỗi UI, gán nhầm log, tiến trình nền và cập nhật tức thì qua SSE
+### Features
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.6.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+- **desktop:** Tự tạo shortcut Start Menu, thêm bộ cài Inno Setup và làm mới README ([6381eed](https://github.com/nguyenduydan/AgyQuotaManager/commit/6381eed6e445efb38501d24447f02f39841524f2))
 
-## [1.5.0] - 2026-12-15
+### Bug Fixes
 
-### Thay đổi
-- feat(ui): chuyển bể nước ngang, slider 1-2-4-6 cột và tab danh sách phân trang
+- **ui:** Tách thanh header và phân bổ đều nội dung trạng thái ([1b7c9e5](https://github.com/nguyenduydan/AgyQuotaManager/commit/1b7c9e5fa817861cd58192ac36718b100ff45428))
+- **security:** Xác thực SHA-256, redirect và chống symlink/zip-bomb khi cập nhật ([a899c74](https://github.com/nguyenduydan/AgyQuotaManager/commit/a899c7404b09a08fce2277595fc8e0d398554a58))
+- Sửa lỗi UI, gán nhầm log, tiến trình nền và cập nhật tức thì qua SSE ([14a372c](https://github.com/nguyenduydan/AgyQuotaManager/commit/14a372cf1b56e2b0e3863acf20ed827ea9d38e87))
+## [1.5.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.4.1...v1.5.0) - 2026-12-15
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.5.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+### Features
 
-## [1.4.1] - 2026-12-15
+- **ui:** Chuyển bể nước ngang, slider 1-2-4-6 cột và tab danh sách phân trang ([3c26f6d](https://github.com/nguyenduydan/AgyQuotaManager/commit/3c26f6d98d7ee2fec501718a0aca60a714c3f167))
+## [1.4.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.4.0...v1.4.1) - 2026-12-15
 
-### Thay đổi
-- fix(cli): ẩn triệt để cmd con, ghi log theo phiên và theo dõi console
-- fix(metrics): đồng bộ đo RAM Private Working Set và CPU theo Task Manager
+### Bug Fixes
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.4.1-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+- **cli:** Ẩn triệt để cmd con, ghi log theo phiên và theo dõi console ([fa64c40](https://github.com/nguyenduydan/AgyQuotaManager/commit/fa64c40ddb614ed5023e2a64ec647282c9a131fe))
+- **metrics:** Đồng bộ đo RAM Private Working Set và CPU theo Task Manager ([6479352](https://github.com/nguyenduydan/AgyQuotaManager/commit/6479352326eb3172891373c173b0a844673dd53e))
+## [1.4.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.3.0...v1.4.0) - 2026-12-15
 
-## [1.4.0] - 2026-12-15
+### Features
 
-### Thay đổi
-- fix(test): dùng mốc thời gian quá khứ cho test_scan_once_progressive_batches_bind_early
-- feat: tái cấu trúc OOP app/core, chạy ngầm agy CLI, quét batch và hoàn thiện UI Tập trung
+- Tái cấu trúc OOP app/core, chạy ngầm agy CLI, quét batch và hoàn thiện UI Tập trung ([73e45d3](https://github.com/nguyenduydan/AgyQuotaManager/commit/73e45d3f53af1e0e8ce2dfe2974362db3c7c39fd))
+## [1.3.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.2.0...v1.3.0) - 2026-12-15
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.4.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+### Features
 
-## [1.3.0] - 2026-12-15
+- **ui:** Nâng cấp bể ước lượng 5h, lọc/sắp xếp, UI đăng nhập và sửa lỗi tray/WebView2 ([f5f8129](https://github.com/nguyenduydan/AgyQuotaManager/commit/f5f8129345c207c161faf80db59c907c9de24cf4))
+## [1.2.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.1.1...v1.2.0) - 2026-12-15
 
-### Thay đổi
-- feat(ui): nâng cấp bể ước lượng 5h, lọc/sắp xếp, UI đăng nhập và sửa lỗi tray/WebView2
+### Features
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.3.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+- **quota:** Thêm bể ước lượng 5h từ log local và cài tự động agy CLI ([45094ca](https://github.com/nguyenduydan/AgyQuotaManager/commit/45094ca98f673556cc9b4e596810698dc8555a19))
+## [1.1.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.1.0...v1.1.1) - 2026-12-15
 
-## [1.2.0] - 2026-12-15
+### Bug Fixes
 
-### Thay đổi
-- fix(test): mock find_agy trong test_updates_done_and_total cho CI
-- chore: cập nhật AgyQuota.exe
-- feat(quota): thêm bể ước lượng 5h từ log local và cài tự động agy CLI
-- chore: remove MIT license and its build/CI/test references
+- **launcher:** Tự động gỡ Mark of the Web khi tải WebView2 DLL ([1123774](https://github.com/nguyenduydan/AgyQuotaManager/commit/11237749fb32d677a2db0a7067380425bfa540ca))
+## [1.1.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.1...v1.1.0) - 2026-12-15
 
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.2.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
+### Features
 
-## [1.1.1] - 2026-12-15
-
-### Thay đổi
-- fix(launcher): tự động gỡ Mark of the Web khi tải WebView2 DLL
-
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.1.1-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
-
-## [1.1.0] - 2026-12-15
-
-### Thay đổi
-- feat(log): thêm ghi log lỗi local vào log/error.txt và báo lỗi khởi chạy
-- ci: remove manual bump selector and always auto-bump on Release
-- ci: restore manual release workflow with Conventional Commits auto-bump
-- ci: adopt release-please and add Conventional Commits rules
-
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.1.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
-
-## [1.0.1] - 2026-12-15
-
-### Thay đổi
-- Add Quick Start to README and automated SemVer bump script/workflow
-- Fix UTF-8 encoding when extracting release notes on Windows
-- Simplify release assets and add direct download link to release notes
-- Add SemVer versioning rules, auto-sync EXE metadata, and consistency tests
-- Add CHANGELOG.md and release notes extraction in CD
-- Add GitHub Actions CI/CD workflows
-
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.0.1-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
-
-## [1.0.0] - 2026-12-15
-
-### Tính năng chính
-- **Theo dõi quota thực tế nhiều tài khoản:** Lấy trực tiếp từ `agy usage --json` với profile cô lập cho từng tài khoản trong `data/profiles/`, không ảnh hưởng phiên IDE đang dùng.
-- **Hai chế độ giao diện (Gọn & Tập trung):**
-  - **Gọn:** Hiển thị nhiều tài khoản dạng thẻ nhỏ gọn kèm bể nước chuyển động.
-  - **Tập trung:** Bể nước `%` lớn rõ ràng, hiển thị nổi bật tổng token đã dùng hôm nay (tách `Input` / `Output` / `Cache`, tỉ lệ `Cache hit`) và thanh tiến trình dày cho từng nhóm model (`Gemini`, `Claude & GPT`).
-  - Lựa chọn giao diện được lưu tự động vào cài đặt cá nhân (`data/settings.json`).
-- **Thống kê chi tiết từ log local:** Đếm lượt gọi, token xử lý, cache hit rate, biểu đồ theo giờ / ngày / tuần, bảng log & model, xuất `CSV`.
-- **Cửa sổ desktop WebView2 tích hợp:** Chạy trực tiếp từ `AgyQuota.exe` với icon chính chủ trên Taskbar, dark titlebar và menu chuột phải tuỳ chỉnh.
-- **System Tray Windows:** Tooltip `%` quota các tài khoản, thông báo khi quota xuống thấp / hết / hồi lại, tùy chọn đóng cửa sổ ẩn xuống Tray và khởi động cùng Windows.
-
-### Hướng dẫn sử dụng nhanh
-1. Tải `AgyQuota-v1.0.0-win.zip` và giải nén vào một thư mục.
-2. Nhấp đúp **`AgyQuota.exe`** (yêu cầu Windows 10/11, Python 3.10+, CLI `agy`).
-
-[Unreleased]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.1...HEAD
-[1.8.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.8.0...v1.8.1
-[1.8.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.7.0...v1.8.0
-[1.7.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.1...v1.7.0
-[1.6.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.6.0...v1.6.1
-[1.6.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.5.0...v1.6.0
-[1.5.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.4.1...v1.5.0
-[1.4.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.4.0...v1.4.1
-[1.4.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.3.0...v1.4.0
-[1.3.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.2.0...v1.3.0
-[1.2.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.1.1...v1.2.0
-[1.1.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.1.0...v1.1.1
-[1.1.0]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.1...v1.1.0
-[1.0.1]: https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.0.0...v1.0.1
-[1.0.0]: https://github.com/nguyenduydan/AgyQuotaManager/releases/tag/v1.0.0
+- **log:** Thêm ghi log lỗi local vào log/error.txt và báo lỗi khởi chạy ([abb25f6](https://github.com/nguyenduydan/AgyQuotaManager/commit/abb25f6e3fd0f4b90fdadc66ded9914957623b47))
+## [1.0.0](https://github.com/nguyenduydan/AgyQuotaManager/releases/tag/v1.0.0) - 2026-12-15

@@ -21,7 +21,7 @@ from core.server import QuotaHttpServer, QuotaRequestHandler
 from core.storage import LogScanner, UsageDatabase
 from core.updater import UpdateService
 
-APP_VERSION = "1.8.1"
+APP_VERSION = "1.9.0"
 APP_ICON = os.path.join(os.path.dirname(BASE), "data", "app.ico")
 
 
