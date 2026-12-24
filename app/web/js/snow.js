@@ -8,7 +8,7 @@ import { $ } from './utils.js';
 
 const STORAGE_KEY = 'snow';
 const FRAME_INTERVAL_MS = 1000 / 30;
-const MAX_DRIFT_PX = 18;
+const MAX_DRIFT_PX = 26;
 const BIN_WIDTH = 5;
 const BURST_POOL_SIZE = 40;
 const FREEZE_DURATION_SEC = 36;
@@ -501,13 +501,13 @@ export function initSnowEffect() {
     if (driftGrad && driftGradKey === key) return driftGrad;
     const grad = ctx.createLinearGradient(0, height - MAX_DRIFT_PX - 2, 0, height);
     if (light) {
-      grad.addColorStop(0, 'rgba(255, 255, 255, 0.96)');
-      grad.addColorStop(0.55, 'rgba(224, 242, 254, 0.9)');
-      grad.addColorStop(1, 'rgba(186, 230, 253, 0.82)');
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(0.55, '#e6f3fd');
+      grad.addColorStop(1, '#cde6fb');
     } else {
-      grad.addColorStop(0, 'rgba(248, 252, 255, 0.9)');
-      grad.addColorStop(0.55, 'rgba(224, 242, 254, 0.76)');
-      grad.addColorStop(1, 'rgba(186, 230, 253, 0.56)');
+      grad.addColorStop(0, '#f4f9ff');
+      grad.addColorStop(0.55, '#dcebf8');
+      grad.addColorStop(1, '#c2dcf2');
     }
     driftGrad = grad;
     driftGradKey = key;
@@ -535,7 +535,7 @@ export function initSnowEffect() {
       if (i === 0) ctx.moveTo(x, y);
       else ctx.lineTo(x, y);
     }
-    ctx.strokeStyle = light ? 'rgba(14, 165, 233, 0.28)' : 'rgba(255, 255, 255, 0.52)';
+    ctx.strokeStyle = light ? 'rgba(14, 165, 233, 0.4)' : 'rgba(255, 255, 255, 0.85)';
     ctx.lineWidth = 1;
     ctx.stroke();
   }
