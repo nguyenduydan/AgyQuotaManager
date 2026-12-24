@@ -1,6 +1,16 @@
 # Changelog
 
 All notable changes to **Agy Quota** are automatically generated from Conventional Commits.
+## [1.10.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.9.1...v1.10.0) - 2026-12-24
+
+### Features
+
+- **ui:** Thêm hiệu ứng tuyết rơi và đóng băng ([61dda5f](https://github.com/nguyenduydan/AgyQuotaManager/commit/61dda5f86bcaa96686e9dd94a4500d1e09faa974))
+
+### Bug Fixes
+
+- **ui:** Làm lớp tuyết đọng dày hơn và không trong suốt ([ec6255e](https://github.com/nguyenduydan/AgyQuotaManager/commit/ec6255e3a5984778df97abe1665d9b2288b77801))
+- **release:** Bổ sung mục mặc định khi CHANGELOG.md thiếu version ([616f294](https://github.com/nguyenduydan/AgyQuotaManager/commit/616f294222cab638e0e15f564a4a9fbead439888))
 ## [1.9.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.9.0...v1.9.1) - 2026-12-22
 
 ### Bug Fixes
