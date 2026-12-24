@@ -1,6 +1,11 @@
 # Changelog
 
 All notable changes to **Agy Quota** are automatically generated from Conventional Commits.
+## [1.10.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.10.0...v1.10.1) - 2026-12-24
+
+### Performance
+
+- **ui:** Tối ưu RAM và CPU cho WebView2, tuyết rơi và giao diện ([a2031d3](https://github.com/nguyenduydan/AgyQuotaManager/commit/a2031d37d2045f9b8cca9c8e1c5b293606155e8e))
 ## [1.10.0](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.9.1...v1.10.0) - 2026-12-24
 
 ### Features
