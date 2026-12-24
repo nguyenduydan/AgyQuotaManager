@@ -76,6 +76,39 @@ jobs:
           config: cliff.toml
           args: --tag ${{ steps.ver.outputs.tag }} --output CHANGELOG.md
 
+      - name: Ensure CHANGELOG.md has current version section
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          VER: ${{ steps.ver.outputs.version }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          @'
+          import os, re
+          from datetime import datetime, timezone
+
+          ver, tag, repo = os.environ["VER"], os.environ["TAG"], os.environ["REPO"]
+          path = "CHANGELOG.md"
+          text = open(path, encoding="utf-8").read() if os.path.exists(path) else "# Changelog\n"
+          pat = rf"^## \[?{re.escape(ver)}\]?(?:\([^\n]*\))?[^\n]*\n(.*?)(?=^## |\Z)"
+          m = re.search(pat, text, re.M | re.S)
+          if m and m.group(1).strip():
+              print(f"CHANGELOG.md da co muc [{ver}]")
+              raise SystemExit(0)
+
+          date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+          section = f"## [{ver}](https://github.com/{repo}/releases/tag/{tag}) - {date_str}\n\n### Other\n\n- Internal maintenance and stability improvements.\n"
+          if m:
+              text = text[:m.start()] + section + "\n" + text[m.end():].lstrip("\r\n")
+          else:
+              first = re.search(r"^## \[?", text, re.M)
+              text = (text[:first.start()] + section + "\n" + text[first.start():]) if first else (text.rstrip() + "\n\n" + section)
+          with open(path, "w", encoding="utf-8", newline="\n") as f:
+              f.write(text)
+          print(f"Da bo sung muc mac dinh [{ver}] vao CHANGELOG.md")
+          '@ | python -
+
       - name: Verify Python, JS syntax, and UTF-8 no BOM
         shell: pwsh
         run: |
