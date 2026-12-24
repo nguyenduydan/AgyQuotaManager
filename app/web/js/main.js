@@ -242,17 +242,24 @@ setInterval(() => {
   if (!networkState.offline) apiGet('/api/ping').catch(() => {});
 }, 10000);
 
+document.addEventListener('visibilitychange', () => {
+  document.documentElement.dataset.hidden = document.hidden ? '1' : '0';
+});
+
 setInterval(() => {
-  if (!$('#rsMenu').hidden) renderUpcomingResets();
+  if (!document.hidden && !$('#rsMenu').hidden) renderUpcomingResets();
 }, 1000);
 
 setInterval(() => {
+  if (document.hidden) return;
   const now = Date.now() / 1000;
   document.querySelectorAll('[data-until]').forEach((el) => {
-    el.textContent = formatDuration(el.dataset.until - now);
+    const next = formatDuration(el.dataset.until - now);
+    if (el.textContent !== next) el.textContent = next;
   });
   document.querySelectorAll('[data-ago]').forEach((el) => {
-    el.textContent = formatTimeAgo(+el.dataset.ago);
+    const next = formatTimeAgo(+el.dataset.ago);
+    if (el.textContent !== next) el.textContent = next;
   });
 }, 1000);
 

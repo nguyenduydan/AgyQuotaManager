@@ -242,7 +242,6 @@
   height: 200%;
   overflow: hidden;
   pointer-events: none;
-  will-change: transform;
 }
 
 .htank .water {
@@ -261,6 +260,7 @@
 
 .hw1 {
   animation: hwave 4.2s linear infinite;
+  animation-play-state: paused;
 }
 
 .htank .hbub {
@@ -281,6 +281,7 @@
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.45);
   animation: bub 3.2s ease-in infinite;
+  animation-play-state: paused;
 }
 
 @keyframes bub {
@@ -770,11 +771,21 @@
 
 .w1 {
   animation: wave 2.6s linear infinite;
+  animation-play-state: paused;
 }
 
 .w2 {
   animation: wave 4s linear infinite reverse;
+  animation-play-state: paused;
   opacity: 0.4;
+}
+
+.acc:hover .hw1,
+.acc:hover .hbub span,
+.acc:hover .w1,
+.acc:hover .w2,
+.acc:hover .bub span {
+  animation-play-state: running;
 }
 
 .acc:hover .w1 {
@@ -798,6 +809,7 @@
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.55);
   animation: bub 2.8s ease-in infinite;
+  animation-play-state: paused;
 }
 
 .tank .tval {

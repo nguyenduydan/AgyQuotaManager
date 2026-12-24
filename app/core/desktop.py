@@ -138,12 +138,13 @@ def ensure_icon(path: str) -> str:
 
 
 class SystemMetrics:
-    """Theo dõi RAM, CPU của tiến trình hiện tại và giải phóng working set."""
+    """Theo dõi RAM, CPU của cụm tiến trình (Python + WebView2 con) và giải phóng working set."""
 
     def __init__(self, db_path: str, start_time: Optional[float] = None) -> None:
         self.db_path = db_path
         self.start_time = start_time or time.time()
-        self._prev: dict[str, float] = {"wall": 0.0, "cpu": 0.0, "pct": 0.0}
+        self._prev: dict[str, float] = {"wall": 0.0, "pct": 0.0}
+        self._prev_cpu: dict[int, float] = {}
         self._win_ready = False
         if sys.platform == "win32":
             self._init_win32()
@@ -165,10 +166,29 @@ class SystemMetrics:
                 ("SharedCommitUsage", ctypes.c_ulonglong),
             ]
 
+        class _PE32W(ctypes.Structure):
+            _fields_ = [
+                ("dwSize", ctypes.c_ulong), ("cntUsage", ctypes.c_ulong),
+                ("th32ProcessID", ctypes.c_ulong), ("th32DefaultHeapID", ctypes.c_size_t),
+                ("th32ModuleID", ctypes.c_ulong), ("cntThreads", ctypes.c_ulong),
+                ("th32ParentProcessID", ctypes.c_ulong), ("pcPriClassBase", ctypes.c_long),
+                ("dwFlags", ctypes.c_ulong), ("szExeFile", ctypes.c_wchar * 260),
+            ]
+
         self._pmc_cls = _PMC
         self._pmc2_cls = _PMC2
+        self._pe32_cls = _PE32W
         self._k32 = ctypes.windll.kernel32
         self._k32.GetCurrentProcess.restype = ctypes.c_void_p
+        self._k32.CreateToolhelp32Snapshot.argtypes = [ctypes.c_ulong, ctypes.c_ulong]
+        self._k32.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+        self._k32.Process32FirstW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        self._k32.Process32FirstW.restype = ctypes.c_int
+        self._k32.Process32NextW.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+        self._k32.Process32NextW.restype = ctypes.c_int
+        self._k32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        self._k32.OpenProcess.restype = ctypes.c_void_p
+        self._k32.CloseHandle.argtypes = [ctypes.c_void_p]
         self._ps = ctypes.windll.psapi
         self._ps.GetProcessMemoryInfo.argtypes = [ctypes.c_void_p, ctypes.c_void_p, ctypes.c_ulong]
         self._ps.EmptyWorkingSet.argtypes = [ctypes.c_void_p]
@@ -182,44 +202,126 @@ class SystemMetrics:
         if self._win_ready:
             self._ps.EmptyWorkingSet(self._k32.GetCurrentProcess())
 
-    def collect(self) -> Optional[dict[str, Any]]:
-        """Đọc RAM, CPU%, kích thước DB và uptime."""
-        if not self._win_ready:
-            return None
-        h = self._k32.GetCurrentProcess()
+    def _process_tree_pids(self, extra_pids: Optional[list[int]] = None) -> list[int]:
+        """Lấy danh sách PID của tiến trình hiện tại cùng toàn bộ cây tiến trình con (WebView2)."""
+        self_pid = os.getpid()
+        snap = self._k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+        invalid = ctypes.c_void_p(-1).value
+        if not snap or snap == invalid:
+            return [self_pid]
+        children: dict[int, list[int]] = {}
+        alive: set[int] = set()
+        try:
+            pe = self._pe32_cls()
+            pe.dwSize = ctypes.sizeof(pe)
+            ok = self._k32.Process32FirstW(snap, ctypes.byref(pe))
+            while ok:
+                pid = int(pe.th32ProcessID)
+                ppid = int(pe.th32ParentProcessID)
+                alive.add(pid)
+                children.setdefault(ppid, []).append(pid)
+                ok = self._k32.Process32NextW(snap, ctypes.byref(pe))
+        finally:
+            self._k32.CloseHandle(snap)
+        seen: set[int] = set()
+        queue = [self_pid] + [int(p) for p in (extra_pids or ()) if p and int(p) in alive]
+        out: list[int] = []
+        while queue:
+            pid = queue.pop()
+            if pid in seen:
+                continue
+            seen.add(pid)
+            out.append(pid)
+            for child in children.get(pid, ()):
+                if child not in seen:
+                    queue.append(child)
+        return out
+
+    def _read_proc_mem_cpu(self, handle: int) -> Optional[tuple[int, int, int, Optional[float]]]:
+        """Đọc (PrivateWS/WS, WS, PrivateCommit, cpu_sec) cho một handle tiến trình."""
         pmc = self._pmc2_cls()
         pmc.cb = ctypes.sizeof(pmc)
-        has_priv_ws = bool(self._ps.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb))
+        has_priv_ws = bool(self._ps.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb))
         if not has_priv_ws:
             pmc = self._pmc_cls()
             pmc.cb = ctypes.sizeof(pmc)
-            if not self._ps.GetProcessMemoryInfo(h, ctypes.byref(pmc), pmc.cb):
+            if not self._ps.GetProcessMemoryInfo(handle, ctypes.byref(pmc), pmc.cb):
                 return None
         c, e, k, u = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+        cpu_sec: Optional[float] = None
+        if self._k32.GetProcessTimes(handle, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
+            cpu_sec = (k.value + u.value) / 1e7
+        ws_bytes = pmc.WorkingSetSize
+        ram_bytes = pmc.PrivateWorkingSetSize if has_priv_ws else ws_bytes
+        return (ram_bytes, ws_bytes, pmc.PrivateUsage, cpu_sec)
+
+    def collect(self, extra_pids: Optional[list[int]] = None) -> Optional[dict[str, Any]]:
+        """Đọc tổng RAM, CPU% của cụm tiến trình (Python + WebView2), kích thước DB và uptime."""
+        if not self._win_ready:
+            return None
+        self_pid = os.getpid()
+        total_ram = 0
+        total_ws = 0
+        total_priv = 0
+        py_ram = 0
+        ui_ram = 0
+        proc_count = 0
+        curr_cpu: dict[int, float] = {}
+        for pid in self._process_tree_pids(extra_pids):
+            is_self = pid == self_pid
+            handle = self._k32.GetCurrentProcess() if is_self else self._k32.OpenProcess(0x1000, 0, pid)
+            if not handle:
+                continue
+            try:
+                stats = self._read_proc_mem_cpu(handle)
+            finally:
+                if not is_self:
+                    self._k32.CloseHandle(handle)
+            if stats is None:
+                continue
+            ram_bytes, ws_bytes, priv_bytes, cpu_sec = stats
+            proc_count += 1
+            total_ram += ram_bytes
+            total_ws += ws_bytes
+            total_priv += priv_bytes
+            if is_self:
+                py_ram += ram_bytes
+            else:
+                ui_ram += ram_bytes
+            if cpu_sec is not None:
+                curr_cpu[pid] = cpu_sec
+        if proc_count == 0:
+            return None
         wall = time.monotonic()
-        if self._k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
-            cpu = (k.value + u.value) / 1e7
-            dw = wall - self._prev["wall"]
-            if self._prev["wall"] and dw >= 1.0:
-                self._prev["pct"] = int(round(
-                    min(100.0, max(0.0, (cpu - self._prev["cpu"]) / (dw * (os.cpu_count() or 1)) * 100))
-                ))
-                self._prev.update(wall=wall, cpu=cpu)
-            elif not self._prev["wall"]:
-                self._prev.update(wall=wall, cpu=cpu)
+        dw = wall - self._prev["wall"]
+        if self._prev["wall"] and dw >= 1.0:
+            delta_cpu = sum(
+                max(0.0, cpu - self._prev_cpu[pid])
+                for pid, cpu in curr_cpu.items()
+                if pid in self._prev_cpu
+            )
+            self._prev["pct"] = int(round(
+                min(100.0, max(0.0, delta_cpu / (dw * (os.cpu_count() or 1)) * 100.0))
+            ))
+            self._prev["wall"] = wall
+            self._prev_cpu = curr_cpu
+        elif not self._prev["wall"]:
+            self._prev["wall"] = wall
+            self._prev_cpu = curr_cpu
         try:
             db_mb = round(os.path.getsize(self.db_path) / 1048576, 1)
         except OSError:
             db_mb = 0.0
-        ws_bytes = pmc.WorkingSetSize
-        ram_bytes = pmc.PrivateWorkingSetSize if has_priv_ws else ws_bytes
         return {
-            "ram_mb": round(ram_bytes / 1048576, 1),
-            "ws_mb": round(ws_bytes / 1048576, 1),
-            "priv_mb": round(pmc.PrivateUsage / 1048576, 1),
+            "ram_mb": round(total_ram / 1048576, 1),
+            "ws_mb": round(total_ws / 1048576, 1),
+            "priv_mb": round(total_priv / 1048576, 1),
+            "py_ram_mb": round(py_ram / 1048576, 1),
+            "ui_ram_mb": round(ui_ram / 1048576, 1),
+            "proc_count": proc_count,
             "cpu_pct": int(self._prev["pct"]),
             "db_mb": db_mb,
-            "pid": os.getpid(),
+            "pid": self_pid,
             "uptime": int(time.time() - self.start_time),
         }
 
@@ -410,7 +512,10 @@ class WindowManager:
                     self.view_proc = subprocess.Popen([
                         exe, "--app=" + url, "--window-size=1280,860", "--no-first-run",
                         "--no-default-browser-check", "--disable-background-mode",
+                        "--disable-background-networking", "--disable-component-update",
                         "--disable-extensions", "--disable-sync", "--disk-cache-size=10485760",
+                        "--disable-features=Translate,OptimizationHints",
+                        "--js-flags=--max-old-space-size=64",
                         "--user-data-dir=" + os.path.join(self.config.data_dir, "profile"),
                     ])
                     threading.Thread(target=self._apply_icon_soon, daemon=True).start()

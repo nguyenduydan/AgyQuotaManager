@@ -29,30 +29,20 @@ html[data-snow="on"][data-theme="light"] {
   --frost-glow-b: rgba(125, 211, 252, 0.04);
 }
 
-@property --freeze {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
 @keyframes freeze-creep {
   from {
-    --freeze: 0;
     opacity: 0;
   }
   to {
-    --freeze: 1;
     opacity: 1;
   }
 }
 
 @keyframes freeze-creep-soft {
   from {
-    --freeze: 0;
     opacity: 0;
   }
   to {
-    --freeze: 1;
     opacity: 0.55;
   }
 }
@@ -94,12 +84,6 @@ html[data-snow="on"] body::before {
     var(--frost-streak-tr, none),
     var(--frost-streak-bl, none),
     var(--frost-streak-br, none);
-  mask-image:
-    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 0% 0%, #000 68%, transparent 100%),
-    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 100% 0%, #000 68%, transparent 100%),
-    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 0% 100%, #000 68%, transparent 100%),
-    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 100% 100%, #000 68%, transparent 100%);
-  mask-composite: add;
   animation: freeze-creep 28s cubic-bezier(0.28, 0.06, 0.25, 1) both;
 }
 
@@ -126,12 +110,6 @@ html[data-snow="on"] body::after {
     radial-gradient(ellipse 100% 100% at 100% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
     radial-gradient(ellipse 100% 100% at 0% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
     radial-gradient(ellipse 100% 100% at 100% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%);
-  mask-image:
-    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 0% 0%, #000 68%, transparent 100%),
-    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 100% 0%, #000 68%, transparent 100%),
-    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 0% 100%, #000 68%, transparent 100%),
-    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 100% 100%, #000 68%, transparent 100%);
-  mask-composite: add;
   animation: freeze-creep 36s cubic-bezier(0.28, 0.06, 0.25, 1) 1.5s both;
 }
 
@@ -205,12 +183,6 @@ html[data-snow="on"] .panel::after {
     radial-gradient(ellipse 100% 100% at 100% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
     radial-gradient(ellipse 100% 100% at 0% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
     radial-gradient(ellipse 100% 100% at 100% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%);
-  mask-image:
-    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 0% 0%, #000 70%, transparent 100%),
-    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 100% 0%, #000 70%, transparent 100%),
-    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 0% 100%, #000 70%, transparent 100%),
-    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 100% 100%, #000 70%, transparent 100%);
-  mask-composite: add;
   animation: freeze-creep 36s cubic-bezier(0.28, 0.06, 0.25, 1) var(--snow-delay, 0s) both;
 }
 
@@ -237,10 +209,6 @@ html[data-snow="on"] header.top .summary::after {
     var(--frost-dust-bl, none),
     radial-gradient(ellipse 100% 100% at 100% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
     radial-gradient(ellipse 100% 100% at 0% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%);
-  mask-image:
-    radial-gradient(ellipse calc(216px * var(--freeze)) calc(68px * var(--freeze)) at 100% 0%, #000 70%, transparent 100%),
-    radial-gradient(ellipse calc(216px * var(--freeze)) calc(68px * var(--freeze)) at 0% 100%, #000 70%, transparent 100%);
-  mask-composite: add;
   animation: freeze-creep-soft 36s cubic-bezier(0.28, 0.06, 0.25, 1) both;
 }
 

@@ -297,7 +297,12 @@ static class WebViewHost
             try
             {
                 var userData = Path.Combine(baseDir, "data", "webview2");
-                var env = await CoreWebView2Environment.CreateAsync(null, userData);
+                var opts = new CoreWebView2EnvironmentOptions(
+                    "--disable-extensions --disable-sync --disable-background-mode " +
+                    "--disable-background-networking --disable-component-update " +
+                    "--disk-cache-size=10485760 --js-flags=--max-old-space-size=64"
+                );
+                var env = await CoreWebView2Environment.CreateAsync(null, userData, opts);
                 await wv.EnsureCoreWebView2Async(env);
                 var settings = wv.CoreWebView2.Settings;
                 settings.IsStatusBarEnabled = false;

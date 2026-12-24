@@ -110,6 +110,8 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
                 return self._send(200, {"app": "agyquota"})
             if u.path == "/api/accounts":
                 st = app.scanner.get_status()
+                view_proc = getattr(getattr(app, "windows", None), "view_proc", None)
+                extra_pids = [view_proc.pid] if view_proc is not None and view_proc.poll() is None else None
                 st.update(
                     refresh_minutes=app.settings.refresh_minutes(),
                     quota_last=app.quota.clock["last"],
@@ -117,7 +119,7 @@ class QuotaRequestHandler(BaseHTTPRequestHandler):
                     quota_fetching=app.quota.clock["fetching"],
                     quota_done=app.quota.clock["done"],
                     quota_total=app.quota.clock["total"],
-                    sys=app.metrics.collect(),
+                    sys=app.metrics.collect(extra_pids=extra_pids) if extra_pids else app.metrics.collect(),
                     version=app.config.app_version,
                     agy_ok=bool(app.agy.find_agy()),
                     prefs=app.settings.app_prefs(),

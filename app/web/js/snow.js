@@ -7,7 +7,7 @@
 import { $ } from './utils.js';
 
 const STORAGE_KEY = 'snow';
-const FRAME_INTERVAL_MS = 1000 / 30;
+const FRAME_INTERVAL_MS = 1000 / 20;
 const MAX_DRIFT_PX = 26;
 const BIN_WIDTH = 5;
 const BURST_POOL_SIZE = 40;
@@ -344,7 +344,7 @@ export function initSnowEffect() {
     ];
     for (const [corner, seed] of corners) {
       rootStyle.setProperty(`--frost-streak-${corner}`, createFrostStreakDataUrl(248, 152, corner, light, seed));
-      rootStyle.setProperty(`--frost-dust-${corner}`, createFrostDustDataUrl(312, 184, corner, light, seed));
+      rootStyle.setProperty(`--frost-dust-${corner}`, createFrostDustDataUrl(208, 124, corner, light, seed));
     }
   }
 
@@ -396,7 +396,7 @@ export function initSnowEffect() {
       if (f.y >= height) f.y = Math.random() * height;
     }
 
-    const targetCount = Math.max(22, Math.min(48, Math.round((width * height) / 24000)));
+    const targetCount = Math.max(18, Math.min(36, Math.round((width * height) / 30000)));
     while (flakes.length < targetCount) {
       const layerIdx = flakes.length % LAYERS.length;
       flakes.push(createFlake(layerIdx, width, height, true));

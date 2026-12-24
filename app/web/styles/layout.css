@@ -40,10 +40,21 @@ header.top {
   font-variant-numeric: tabular-nums;
 }
 
+html[data-hidden="1"] *,
+html[data-hidden="1"] *::before,
+html[data-hidden="1"] *::after {
+  animation-play-state: paused !important;
+}
+
 .lv {
   transform-box: fill-box;
   transform-origin: bottom;
   animation: brandfill 2.4s var(--ease) infinite alternate;
+  animation-play-state: paused;
+}
+
+.brand:hover .lv {
+  animation-play-state: running;
 }
 
 @keyframes brandfill {

@@ -30,9 +30,15 @@ function renderSystemMetrics(metrics) {
   }
   sysEl.hidden = false;
   sysEl.innerHTML = `RAM <b>${metrics.ram_mb} MB</b> · CPU <b>${metrics.cpu_pct}%</b>`;
+  const procCount = metrics.proc_count || 1;
+  const breakdown =
+    metrics.ui_ram_mb > 0
+      ? `Python: ${metrics.py_ram_mb} MB · WebView2: ${metrics.ui_ram_mb} MB`
+      : `Python: ${metrics.py_ram_mb ?? metrics.ram_mb} MB`;
   sysEl.title =
-    `Tiến trình AgyQuota (PID ${metrics.pid})\n` +
-    `RAM (Private WS): ${metrics.ram_mb} MB · Working Set: ${metrics.ws_mb ?? metrics.ram_mb} MB · Commit: ${metrics.priv_mb} MB\n` +
+    `Cụm AgyQuota (${procCount} tiến trình, PID gốc ${metrics.pid})\n` +
+    `RAM (Private WS): ${metrics.ram_mb} MB (${breakdown})\n` +
+    `Working Set: ${metrics.ws_mb ?? metrics.ram_mb} MB · Commit: ${metrics.priv_mb} MB\n` +
     `CPU: ${metrics.cpu_pct}% · DB: ${metrics.db_mb} MB · Uptime: ${formatDuration(metrics.uptime)}`;
 }
 
