@@ -13,6 +13,7 @@ import {
 import { appState, networkState, normalizeView, IS_DEV_MODE } from './state.js';
 import { apiGet, apiPost, initOfflineOverlay } from './api.js';
 import { showToast } from './toast.js';
+import { initSnowEffect } from './snow.js';
 import {
   syncViewControls,
   setViewMode,
@@ -172,6 +173,8 @@ $('#theme').onclick = () =>
     document.documentElement.dataset.theme = next;
     localStorage.theme = next;
   });
+
+initSnowEffect();
 
 $('#refresh').onclick = triggerManualRefresh;
 if (IS_DEV_MODE) {

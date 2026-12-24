@@ -1,0 +1,251 @@
+/* Snowfall canvas overlay, top snow ridges & synchronized Antigravity-style frosted glass corners */
+#snowCanvas {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 15;
+  opacity: 0;
+}
+
+html[data-snow="on"] #snowCanvas {
+  opacity: 1;
+}
+
+#snowBtn[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--card));
+}
+
+html[data-snow="on"] {
+  --frost-glow-a: rgba(214, 236, 255, 0.11);
+  --frost-glow-b: rgba(196, 226, 255, 0.04);
+}
+
+html[data-snow="on"][data-theme="light"] {
+  --frost-glow-a: rgba(56, 189, 248, 0.12);
+  --frost-glow-b: rgba(125, 211, 252, 0.04);
+}
+
+@property --freeze {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
+@keyframes freeze-creep {
+  from {
+    --freeze: 0;
+    opacity: 0;
+  }
+  to {
+    --freeze: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes freeze-creep-soft {
+  from {
+    --freeze: 0;
+    opacity: 0;
+  }
+  to {
+    --freeze: 1;
+    opacity: 0.55;
+  }
+}
+
+@keyframes snow-cap-grow {
+  from {
+    opacity: 0;
+    transform: scaleY(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes snow-cap-grow-flip {
+  from {
+    opacity: 0;
+    transform: scaleX(-1) scaleY(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(-1) scaleY(1);
+  }
+}
+
+/* Viewport leading hairline frost streaks (enter first: 0s -> 28s) */
+html[data-snow="on"] body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  background-repeat: no-repeat;
+  background-position: top left, top right, bottom left, bottom right;
+  background-size: 248px 152px;
+  background-image:
+    var(--frost-streak-tl, none),
+    var(--frost-streak-tr, none),
+    var(--frost-streak-bl, none),
+    var(--frost-streak-br, none);
+  mask-image:
+    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 0% 0%, #000 68%, transparent 100%),
+    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 100% 0%, #000 68%, transparent 100%),
+    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 0% 100%, #000 68%, transparent 100%),
+    radial-gradient(ellipse calc(268px * var(--freeze)) calc(168px * var(--freeze)) at 100% 100%, #000 68%, transparent 100%);
+  mask-composite: add;
+  animation: freeze-creep 28s cubic-bezier(0.28, 0.06, 0.25, 1) both;
+}
+
+/* Viewport thin mixed-grain frost spreading organically from corners (1.5s -> 37.5s) */
+html[data-snow="on"] body::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 14;
+  background-repeat: no-repeat;
+  background-position:
+    top left, top right, bottom left, bottom right,
+    top left, top right, bottom left, bottom right;
+  background-size:
+    312px 184px, 312px 184px, 312px 184px, 312px 184px,
+    380px 228px, 380px 228px, 380px 228px, 380px 228px;
+  background-image:
+    var(--frost-dust-tl, none),
+    var(--frost-dust-tr, none),
+    var(--frost-dust-bl, none),
+    var(--frost-dust-br, none),
+    radial-gradient(ellipse 100% 100% at 0% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 100% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 0% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 100% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%);
+  mask-image:
+    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 0% 0%, #000 68%, transparent 100%),
+    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 100% 0%, #000 68%, transparent 100%),
+    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 0% 100%, #000 68%, transparent 100%),
+    radial-gradient(ellipse calc(376px * var(--freeze)) calc(224px * var(--freeze)) at 100% 100%, #000 68%, transparent 100%);
+  mask-composite: add;
+  animation: freeze-creep 36s cubic-bezier(0.28, 0.06, 0.25, 1) 1.5s both;
+}
+
+/* Anchor pseudo-elements without altering original card/panel background or border colors */
+html[data-snow="on"] .acc,
+html[data-snow="on"] .panel,
+html[data-snow="on"] header.top .summary {
+  position: relative;
+}
+
+/* Top snow ridge resting on outer border (tapers cleanly before border-radius) */
+html[data-snow="on"] .acc::before,
+html[data-snow="on"] header.top .summary::before {
+  content: "";
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: calc(100% + 1px);
+  height: 6px;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 12' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f1f9ff' stop-opacity='.97'/%3E%3Cstop offset='.58' stop-color='%23cfe8fc' stop-opacity='.94'/%3E%3Cstop offset='1' stop-color='%2393c9f5' stop-opacity='.82'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23s)' d='M0 12C5 9 12 6 22 6C32 6 38 8 48 7C58 6 66 3 78 4C90 5 98 7 110 6C124 5 134 2 148 3C162 4 170 7 184 7C198 7 208 4 222 4C236 4 246 7 260 6C274 5 284 2 298 3C312 4 322 7 334 6C344 5 353 8 360 12Z'/%3E%3C/svg%3E");
+  pointer-events: none;
+  z-index: 2;
+  transform-origin: bottom center;
+  animation: snow-cap-grow 36s cubic-bezier(0.28, 0.06, 0.25, 1) var(--snow-delay, 0s) both;
+}
+
+html[data-snow="on"] .acc:nth-child(2n)::before {
+  animation-name: snow-cap-grow-flip;
+}
+
+html[data-snow="on"] .acc:nth-child(3n)::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 12' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23f1f9ff' stop-opacity='.97'/%3E%3Cstop offset='.58' stop-color='%23cfe8fc' stop-opacity='.94'/%3E%3Cstop offset='1' stop-color='%2393c9f5' stop-opacity='.82'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23s)' d='M0 12C6 8 16 4 28 4C42 4 50 7 64 7C78 7 88 5 102 5C116 5 126 7 140 6C154 5 166 2 182 3C196 4 206 6 220 7C234 8 246 5 262 4C278 3 290 6 306 6C320 6 332 4 344 6C351 7 356 9 360 12Z'/%3E%3C/svg%3E");
+}
+
+html[data-snow="on"] header.top .summary::before {
+  left: 10px;
+  right: 10px;
+  height: 5px;
+}
+
+/* Card/panel frost: all 4 corners spreading inward from multiple directions */
+html[data-snow="on"] .acc::after,
+html[data-snow="on"] .panel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background-repeat: no-repeat;
+  background-position:
+    top left, top right, bottom left, bottom right,
+    top left, top right, bottom left, bottom right,
+    top left, top right, bottom left, bottom right;
+  background-size:
+    196px 118px, 196px 118px, 196px 118px, 196px 118px,
+    248px 146px, 248px 146px, 248px 146px, 248px 146px,
+    296px 176px, 296px 176px, 296px 176px, 296px 176px;
+  background-image:
+    var(--frost-streak-tl, none),
+    var(--frost-streak-tr, none),
+    var(--frost-streak-bl, none),
+    var(--frost-streak-br, none),
+    var(--frost-dust-tl, none),
+    var(--frost-dust-tr, none),
+    var(--frost-dust-bl, none),
+    var(--frost-dust-br, none),
+    radial-gradient(ellipse 100% 100% at 0% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 100% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 0% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 100% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%);
+  mask-image:
+    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 0% 0%, #000 70%, transparent 100%),
+    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 100% 0%, #000 70%, transparent 100%),
+    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 0% 100%, #000 70%, transparent 100%),
+    radial-gradient(ellipse calc(292px * var(--freeze)) calc(174px * var(--freeze)) at 100% 100%, #000 70%, transparent 100%);
+  mask-composite: add;
+  animation: freeze-creep 36s cubic-bezier(0.28, 0.06, 0.25, 1) var(--snow-delay, 0s) both;
+}
+
+html[data-snow="on"] header.top .summary::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+  background-repeat: no-repeat;
+  background-position:
+    top right, bottom left,
+    top right, bottom left,
+    top right, bottom left;
+  background-size:
+    140px 44px, 140px 44px,
+    180px 52px, 180px 52px,
+    220px 64px, 220px 64px;
+  background-image:
+    var(--frost-streak-tr, none),
+    var(--frost-streak-bl, none),
+    var(--frost-dust-tr, none),
+    var(--frost-dust-bl, none),
+    radial-gradient(ellipse 100% 100% at 100% 0%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%),
+    radial-gradient(ellipse 100% 100% at 0% 100%, var(--frost-glow-a), var(--frost-glow-b) 48%, transparent 78%);
+  mask-image:
+    radial-gradient(ellipse calc(216px * var(--freeze)) calc(68px * var(--freeze)) at 100% 0%, #000 70%, transparent 100%),
+    radial-gradient(ellipse calc(216px * var(--freeze)) calc(68px * var(--freeze)) at 0% 100%, #000 70%, transparent 100%);
+  mask-composite: add;
+  animation: freeze-creep-soft 36s cubic-bezier(0.28, 0.06, 0.25, 1) both;
+}
+
+/* Light theme snow ridge contrast only (original background & borders preserved) */
+html[data-snow="on"][data-theme="light"] .acc::before,
+html[data-snow="on"][data-theme="light"] header.top .summary::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 360 12' preserveAspectRatio='none'%3E%3Cdefs%3E%3ClinearGradient id='s' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff' stop-opacity='.98'/%3E%3Cstop offset='.55' stop-color='%23d4ecfc' stop-opacity='.95'/%3E%3Cstop offset='1' stop-color='%237cc3f8' stop-opacity='.88'/%3E%3C/linearGradient%3E%3C/defs%3E%3Cpath fill='url(%23s)' d='M0 12C5 9 12 6 22 6C32 6 38 8 48 7C58 6 66 3 78 4C90 5 98 7 110 6C124 5 134 2 148 3C162 4 170 7 184 7C198 7 208 4 222 4C236 4 246 7 260 6C274 5 284 2 298 3C312 4 322 7 334 6C344 5 353 8 360 12Z'/%3E%3C/svg%3E");
+}

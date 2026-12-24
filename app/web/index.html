@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="/styles/cards.css">
 <link rel="stylesheet" href="/styles/detail.css">
 <link rel="stylesheet" href="/styles/modals.css">
+<link rel="stylesheet" href="/styles/snow.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute"><defs>
@@ -20,6 +21,7 @@
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-1.8-.3 1.7 1.7 0 00-1 1.5V21a2 2 0 11-4 0v-.1a1.7 1.7 0 00-1.1-1.5 1.7 1.7 0 00-1.8.3l-.1.1a2 2 0 11-2.8-2.8l.1-.1a1.7 1.7 0 00.3-1.8 1.7 1.7 0 00-1.5-1H3a2 2 0 110-4h.1a1.7 1.7 0 001.5-1.1 1.7 1.7 0 00-.3-1.8l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 001.8.3H9a1.7 1.7 0 001-1.5V3a2 2 0 114 0v.1a1.7 1.7 0 001 1.5 1.7 1.7 0 001.8-.3l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 00-.3 1.8V9a1.7 1.7 0 001.5 1H21a2 2 0 110 4h-.1a1.7 1.7 0 00-1.5 1z"/></symbol>
   <symbol id="i-moon" viewBox="0 0 24 24"><path d="M21 12.8A9 9 0 1111.2 3a7 7 0 009.8 9.8z"/></symbol>
+  <symbol id="i-snow" viewBox="0 0 24 24"><path d="M12 2v20M4.9 6.5l14.2 11M19.1 6.5L4.9 17.5M9.5 4.5L12 7l2.5-2.5M9.5 19.5L12 17l2.5 2.5M4.5 10l3.2-.5L6.5 6.5M19.5 14l-3.2.5 1.2 3M19.5 10l-3.2-.5 1.2-3M4.5 14l3.2.5-1.2 3"/></symbol>
   <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol>
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></symbol>
@@ -53,6 +55,7 @@
       <button class="btn primary" id="add"><svg><use href="#i-plus"/></svg>Thêm tài khoản</button>
       <button type="button" class="btn dev-btn" id="devReload" hidden title="Tải lại toàn bộ HTML / CSS / JS (Dev)"><svg><use href="#i-refresh"/></svg>Reload UI</button>
       <button class="btn icon" id="theme" title="Sáng / tối"><svg><use href="#i-moon"/></svg></button>
+      <button class="btn icon" id="snowBtn" title="Bật / tắt tuyết rơi" aria-pressed="true"><svg><use href="#i-snow"/></svg></button>
       <button class="btn icon" id="settingsBtn" title="Cài đặt ứng dụng"><svg><use href="#i-gear"/></svg></button>
     </div>
     <div class="summary" id="summary"></div>
@@ -224,6 +227,7 @@
   </div>
 </div>
 <div id="tip"></div><div id="toasts" popover="manual"></div><div class="menu ctx" id="ctx" role="menu" hidden></div>
+<canvas id="snowCanvas" aria-hidden="true"></canvas>
 
 <script type="module" src="/js/main.js"></script>
 </body>
