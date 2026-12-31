@@ -1264,6 +1264,83 @@ class TestUpdateMechanism(unittest.TestCase):
         self.assertIn("broken.db", content)
         self.assertEqual(content.count("chưa gán được tài khoản"), 1)
 
+    def test_rebind_accounts_priority_and_skip_unchanged_log(self):
+        import core.storage as storage_mod
+
+        gem = os.path.join(self.tmp, "gemini")
+        log_dir = os.path.join(gem, "antigravity-cli", "log")
+        os.makedirs(log_dir, exist_ok=True)
+        log_path = os.path.join(log_dir, "cli-20260101_000000.log")
+        with open(log_path, "w", encoding="utf-8") as f:
+            f.write("I0101 00:01:00.000000 1 s.go:1] noise line\n")
+
+        db = UsageDatabase(self.cfg.db_path, gem, os.path.join(self.tmp, "missing.json"))
+        db.init_schema()
+        c = db.connect()
+        try:
+            with c:
+                c.executemany(
+                    "INSERT INTO auth VALUES (?, ?, ?, '')",
+                    [
+                        (100, "ide1@x.com", "ide"),
+                        (500, "ide2@x.com", "ide"),
+                        (50, "cli1@x.com", "cli"),
+                    ],
+                )
+                c.executemany(
+                    "INSERT INTO convacct VALUES (?, ?, ?, '')",
+                    [
+                        ("conv-ca", 200, "ca1@x.com"),
+                        ("conv-ca", 400, "ca2@x.com"),
+                    ],
+                )
+                c.executemany(
+                    "INSERT INTO gen VALUES (?, ?, ?, 'm', '', ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, NULL)",
+                    [
+                        ("conv-ca", 0, 150, "IDE"),
+                        ("conv-ca", 1, 250, "IDE"),
+                        ("conv-ca", 2, 450, "IDE"),
+                        ("conv-ide-short", 0, 200, "IDE"),
+                        ("conv-ide-short", 1, 600, "IDE"),
+                        ("conv-ide-long", 0, 200, "IDE"),
+                        ("conv-ide-long", 1, 23000, "IDE"),
+                        ("conv-cli", 0, 200, "CLI"),
+                        ("conv-ide-fallback", 0, 60, "IDE"),
+                    ],
+                )
+            with c:
+                storage_mod._rebind_accounts(c)
+            got = {
+                (r[0], r[1]): r[2]
+                for r in c.execute("SELECT conv, idx, acct FROM gen")
+            }
+        finally:
+            c.close()
+
+        self.assertEqual(got[("conv-ca", 0)], "ca1@x.com")
+        self.assertEqual(got[("conv-ca", 1)], "ca1@x.com")
+        self.assertEqual(got[("conv-ca", 2)], "ca2@x.com")
+        self.assertEqual(got[("conv-ide-short", 0)], "ide2@x.com")
+        self.assertEqual(got[("conv-ide-short", 1)], "ide2@x.com")
+        self.assertEqual(got[("conv-ide-long", 0)], "ide1@x.com")
+        self.assertEqual(got[("conv-ide-long", 1)], "ide2@x.com")
+        self.assertEqual(got[("conv-cli", 0)], "cli1@x.com")
+        self.assertEqual(got[("conv-ide-fallback", 0)], "cli1@x.com")
+
+        scanner = LogScanner(db, self.logger)
+        with mock.patch.object(storage_mod, "_rebind_accounts", wraps=storage_mod._rebind_accounts) as spy:
+            scanner.scan_once()
+            self.assertEqual(spy.call_count, 0)
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("I0101 00:02:00.000000 1 s.go:1] another noise line\n")
+            scanner.scan_once()
+            self.assertEqual(spy.call_count, 0)
+            with open(log_path, "a", encoding="utf-8") as f:
+                f.write("I0101 00:02:10.000000 1 s.go:1] Created conversation 11111111-1111-1111-1111-111111111111\n")
+                f.write("I0101 00:02:11.000000 1 s.go:1] applyAuthResult: email=new@x.com,\n")
+            scanner.scan_once()
+            self.assertEqual(spy.call_count, 1)
+
     def test_update_sse_payload_validation_and_cooldown(self):
         from core.updater import UpdateService
         upd = UpdateService(self.cfg, SettingsStore(self.cfg.settings_path, self.logger), self.logger)

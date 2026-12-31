@@ -285,8 +285,27 @@ static class WebViewHost
 
         form.SizeChanged += delegate
         {
-            if (lastState == FormWindowState.Minimized && form.WindowState != FormWindowState.Minimized)
+            if (form.WindowState == FormWindowState.Minimized)
             {
+                try
+                {
+                    if (!wv.IsDisposed && wv.CoreWebView2 != null)
+                    {
+                        wv.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
+                    }
+                }
+                catch { }
+            }
+            else if (lastState == FormWindowState.Minimized)
+            {
+                try
+                {
+                    if (!wv.IsDisposed && wv.CoreWebView2 != null)
+                    {
+                        wv.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
+                    }
+                }
+                catch { }
                 try { form.BeginInvoke((MethodInvoker)delegate { refreshWebView(); }); } catch { }
             }
             lastState = form.WindowState;

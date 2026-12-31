@@ -353,6 +353,28 @@ function renderListTable(filteredAccounts) {
   };
 }
 
+export function updateSummaryHtml() {
+  const allAccounts = appState.accounts;
+  const realAccounts = allAccounts.filter((account) => account.email);
+  const exhaustedCount = realAccounts.filter((account) => getQuotaSummary(account).remain === 0).length;
+  const totalRequests = allAccounts.reduce((sum, account) => sum + account.today.requests, 0);
+  const totalTokens = allAccounts.reduce(
+    (sum, account) => sum + (account.today.input || 0) + (account.today.output || 0) + (account.today.cache_read || 0) + (account.today.cache_write || 0),
+    0
+  );
+
+  const summaryParts = [`<span class="sum-item"><b>${realAccounts.length}</b> tài khoản</span>`];
+  if (exhaustedCount) {
+    summaryParts.push(`<span class="sum-item"><b style="color:var(--bad)">${exhaustedCount}</b> hết quota</span>`);
+  }
+  summaryParts.push(`<span class="sum-item"><b>${formatNumber(totalRequests)}</b> lượt hôm nay</span>`);
+  summaryParts.push(
+    `<span class="sum-item" title="${formatNumber(totalTokens)} token"><b>${formatCompact(totalTokens)}</b> token</span>` +
+      '<button type="button" class="sum-link" data-action="open-stats" title="Xem tổng hợp chi tiết từng tài khoản">Tổng hợp <span aria-hidden="true">→</span></button>'
+  );
+  appState.summaryHtml = summaryParts.join('<span class="sum-sep"></span>');
+}
+
 export function renderAccountList(animate = true, options = {}) {
   const cardsContainer = $('#cards');
   const listPanel = $('#listPanel');
@@ -383,24 +405,7 @@ export function renderAccountList(animate = true, options = {}) {
     filtered = [...filtered].sort((x, y) => currentRank(y) - currentRank(x) || (y.last_active || 0) - (x.last_active || 0));
   }
 
-  const realAccounts = allAccounts.filter((account) => account.email);
-  const exhaustedCount = realAccounts.filter((account) => getQuotaSummary(account).remain === 0).length;
-  const totalRequests = allAccounts.reduce((sum, account) => sum + account.today.requests, 0);
-  const totalTokens = allAccounts.reduce(
-    (sum, account) => sum + (account.today.input || 0) + (account.today.output || 0) + (account.today.cache_read || 0) + (account.today.cache_write || 0),
-    0
-  );
-
-  const summaryParts = [`<span class="sum-item"><b>${realAccounts.length}</b> tài khoản</span>`];
-  if (exhaustedCount) {
-    summaryParts.push(`<span class="sum-item"><b style="color:var(--bad)">${exhaustedCount}</b> hết quota</span>`);
-  }
-  summaryParts.push(`<span class="sum-item"><b>${formatNumber(totalRequests)}</b> lượt hôm nay</span>`);
-  summaryParts.push(
-    `<span class="sum-item" title="${formatNumber(totalTokens)} token"><b>${formatCompact(totalTokens)}</b> token</span>` +
-      '<button type="button" class="sum-link" data-action="open-stats" title="Xem tổng hợp chi tiết từng tài khoản">Tổng hợp <span aria-hidden="true">→</span></button>'
-  );
-  appState.summaryHtml = summaryParts.join('<span class="sum-sep"></span>');
+  updateSummaryHtml();
 
   cardsContainer.hidden = isList;
   listPanel.hidden = !isList;

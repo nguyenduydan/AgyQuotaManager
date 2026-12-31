@@ -1,4 +1,6 @@
 """Lưu trữ SQLite, phân tích protobuf/log Antigravity và quét nền."""
+from bisect import bisect_right
+from collections import Counter
 import csv
 from datetime import datetime, timedelta, timezone
 import glob
@@ -27,15 +29,6 @@ CREATE TABLE IF NOT EXISTS convacct(conv TEXT, ts INT, email TEXT, file TEXT);
 CREATE INDEX IF NOT EXISTS convacct_i ON convacct(conv, ts);
 CREATE TABLE IF NOT EXISTS exhaust(ts INT, email TEXT, reset INT, file TEXT);
 """
-
-ACCT_EXPR = """COALESCE(
-  (SELECT email FROM convacct a WHERE a.conv=gen.conv AND a.ts<=gen.ts ORDER BY a.ts DESC LIMIT 1),
-  (SELECT email FROM convacct a WHERE a.conv=gen.conv ORDER BY a.ts LIMIT 1),
-  (SELECT email FROM auth WHERE gen.source='IDE' AND src='ide' AND ts<=(
-    CASE WHEN (SELECT MAX(g2.ts) FROM gen g2 WHERE g2.conv=gen.conv) - (SELECT MIN(g2.ts) FROM gen g2 WHERE g2.conv=gen.conv) <= 21600
-    THEN (SELECT MAX(g2.ts) FROM gen g2 WHERE g2.conv=gen.conv) ELSE gen.ts END
-  ) ORDER BY ts DESC LIMIT 1),
-  (SELECT email FROM auth WHERE src='cli' AND ts<=gen.ts ORDER BY ts DESC LIMIT 1), '')"""
 
 TOTALS_SQL = (
     "SELECT COUNT(*), COALESCE(SUM(inp),0), COALESCE(SUM(out),0), COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), "
@@ -195,6 +188,97 @@ def median_cap(values: list[int]) -> Optional[int]:
         return None
     n = len(valid)
     return valid[n // 2] if n % 2 else (valid[n // 2 - 1] + valid[n // 2]) // 2
+
+
+def _rebind_accounts(
+    conn: sqlite3.Connection,
+    only_unbound: bool = False,
+    convs: Optional[set[str]] = None,
+) -> int:
+    """Gán lại gen.acct theo đúng 4 tầng ưu tiên bằng bisect_right và chỉ ghi dòng thay đổi."""
+    if convs is not None and not convs:
+        return 0
+    use_filter = convs is not None and len(convs) <= 500
+    conv_params = tuple(convs) if use_filter else ()
+    if only_unbound:
+        rows = conn.execute("SELECT conv, idx, ts, source, acct FROM gen WHERE acct IS NULL").fetchall()
+    elif use_filter:
+        ph = ",".join("?" * len(conv_params))
+        rows = conn.execute(f"SELECT conv, idx, ts, source, acct FROM gen WHERE conv IN ({ph})", conv_params).fetchall()
+    else:
+        rows = conn.execute("SELECT conv, idx, ts, source, acct FROM gen").fetchall()
+    if not rows:
+        return 0
+
+    if only_unbound:
+        target_convs = {r[0] for r in rows}
+        use_filter = len(target_convs) <= 500
+        conv_params = tuple(target_convs) if use_filter else ()
+
+    ide_ts: list[int] = []
+    ide_emails: list[str] = []
+    cli_ts: list[int] = []
+    cli_emails: list[str] = []
+    for ts, email, src in conn.execute("SELECT ts, email, src FROM auth ORDER BY ts ASC, rowid ASC"):
+        if src == "ide":
+            ide_ts.append(ts)
+            ide_emails.append(email)
+        elif src == "cli":
+            cli_ts.append(ts)
+            cli_emails.append(email)
+
+    conv_map: dict[str, tuple[list[int], list[str]]] = {}
+    if use_filter:
+        ph = ",".join("?" * len(conv_params))
+        ca_iter = conn.execute(
+            f"SELECT conv, ts, email FROM convacct WHERE conv IN ({ph}) ORDER BY conv ASC, ts ASC, rowid ASC",
+            conv_params,
+        )
+    else:
+        ca_iter = conn.execute("SELECT conv, ts, email FROM convacct ORDER BY conv ASC, ts ASC, rowid ASC")
+    for conv, ts, email in ca_iter:
+        pair = conv_map.get(conv)
+        if pair is None:
+            conv_map[conv] = ([ts], [email])
+        else:
+            pair[0].append(ts)
+            pair[1].append(email)
+
+    conv_span: dict[str, tuple[int, int]] = {}
+    if ide_ts and any(r[3] == "IDE" and r[0] not in conv_map for r in rows):
+        if use_filter:
+            ph = ",".join("?" * len(conv_params))
+            sp_iter = conn.execute(f"SELECT conv, MIN(ts), MAX(ts) FROM gen WHERE conv IN ({ph}) GROUP BY conv", conv_params)
+        else:
+            sp_iter = conn.execute("SELECT conv, MIN(ts), MAX(ts) FROM gen GROUP BY conv")
+        for conv, lo, hi in sp_iter:
+            conv_span[conv] = (lo, hi)
+
+    updates: list[tuple[str, str, int]] = []
+    for conv, idx, ts, source, old_acct in rows:
+        new_acct = ""
+        pair = conv_map.get(conv)
+        if pair is not None:
+            ct_list, ce_list = pair
+            pos = bisect_right(ct_list, ts) - 1
+            new_acct = ce_list[pos] if pos >= 0 else ce_list[0]
+        else:
+            if source == "IDE" and ide_ts:
+                lo, hi = conv_span[conv]
+                target = hi if (hi - lo) <= 21600 else ts
+                pos = bisect_right(ide_ts, target) - 1
+                if pos >= 0:
+                    new_acct = ide_emails[pos]
+            if not new_acct and cli_ts:
+                pos = bisect_right(cli_ts, ts) - 1
+                if pos >= 0:
+                    new_acct = cli_emails[pos]
+        if new_acct != old_acct:
+            updates.append((new_acct, conv, idx))
+
+    if updates:
+        conn.executemany("UPDATE gen SET acct=? WHERE conv=? AND idx=?", updates)
+    return len(updates)
 
 
 class UsageDatabase:
@@ -727,8 +811,6 @@ class LogScanner:
             if not logs and not convs and ide == self._last_ide:
                 with self._lock:
                     self.status.update(scanning=False, last_scan=int(time.time()))
-                if self.on_trim:
-                    self.on_trim()
                 return
 
         conn = self.db.connect()
@@ -760,9 +842,25 @@ class LogScanner:
                 li += len(log_chunk)
                 ci += len(conv_chunk)
 
+                log_auth_changed = False
+                changed_convs: set[str] = set()
                 for mt, sz, p in log_chunk:
                     try:
                         a, cv, ex = parse_log_file(p)
+                        old_auth = sorted(
+                            conn.execute("SELECT ts, email, src FROM auth WHERE file=?", (p,)).fetchall()
+                        )
+                        old_conv_c = Counter(
+                            conn.execute("SELECT conv, ts, email FROM convacct WHERE file=?", (p,)).fetchall()
+                        )
+                        new_auth = sorted((x[0], x[1], x[2]) for x in a)
+                        new_conv_c = Counter((x[0], x[1], x[2]) for x in cv)
+                        if new_auth != old_auth:
+                            log_auth_changed = True
+                        if new_conv_c != old_conv_c:
+                            for row in set(old_conv_c) | set(new_conv_c):
+                                if old_conv_c[row] != new_conv_c[row]:
+                                    changed_convs.add(row[0])
                         with conn:
                             for t in ("auth", "convacct", "exhaust"):
                                 conn.execute(f"DELETE FROM {t} WHERE file=?", (p,))
@@ -814,9 +912,15 @@ class LogScanner:
                             )
                         ide_auth_ts = min_ts
 
-                full_rebind = bool(log_chunk) or (first_batch and ide_changed)
+                full_rebind = log_auth_changed or (first_batch and ide_changed)
                 with conn:
-                    conn.execute(f"UPDATE gen SET acct={ACCT_EXPR}" + ("" if full_rebind else " WHERE acct IS NULL"))
+                    if full_rebind:
+                        _rebind_accounts(conn)
+                    else:
+                        if changed_convs:
+                            _rebind_accounts(conn, convs=changed_convs)
+                        if conv_chunk:
+                            _rebind_accounts(conn, only_unbound=True)
                 with self._lock:
                     self.status["last_scan"] = int(time.time())
                 first_batch = False
@@ -825,7 +929,7 @@ class LogScanner:
 
             if not logs and not convs and ide_changed:
                 with conn:
-                    conn.execute(f"UPDATE gen SET acct={ACCT_EXPR}")
+                    _rebind_accounts(conn)
 
             if not logs and not convs and not known and os.path.isdir(self.db.gemini_dir):
                 self._log_once(

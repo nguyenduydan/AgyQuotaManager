@@ -18,6 +18,7 @@ import {
   syncViewControls,
   setViewMode,
   renderAccountList,
+  updateSummaryHtml,
   toggleListSizeMenu,
   initAccountList,
 } from './components/account-list.js';
@@ -104,30 +105,30 @@ async function loadAccountList() {
 
     if (appState.ready) {
       if (isStatsOpen()) {
-        renderAccountList();
+        updateSummaryHtml();
         renderSummaryBar(renderUpdateStatus);
       } else if (appState.selectedEmail === null) {
         renderAccountList();
         syncViewControls();
         renderSummaryBar(renderUpdateStatus);
       } else {
-        renderAccountList();
+        updateSummaryHtml();
         renderDetailHeader();
         renderSummaryBar(renderUpdateStatus);
       }
     }
 
     const updState = data.status.update && data.status.update.state;
-    const shouldPollFast =
+    const isUrgentPoll =
       !appState.ready ||
-      data.status.scanning ||
       data.status.quota_fetching ||
       !data.status.quota_last ||
       updState === 'downloading' ||
       updState === 'applying';
+    const shouldPollFast = isUrgentPoll || data.status.scanning;
 
     if (shouldPollFast) {
-      fastPollTimer = setTimeout(loadAccountList, 700);
+      fastPollTimer = setTimeout(loadAccountList, isUrgentPoll ? 700 : 1500);
     }
   } catch {
     // Offline overlay handles network loss
