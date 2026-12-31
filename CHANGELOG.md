@@ -1,6 +1,16 @@
 # Changelog
 
 All notable changes to **Agy Quota** are automatically generated from Conventional Commits.
+## [1.10.2](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.10.1...v1.10.2) - 2026-12-31
+
+### Bug Fixes
+
+- **storage:** Lọc dòng log auth bị cắt ngang gây trùng tài khoản ([b9fca9f](https://github.com/nguyenduydan/AgyQuotaManager/commit/b9fca9ff2b901bb0853c17c15058f89302639856))
+
+### Performance
+
+- **core:** Cache metrics, cooldown trim RAM và đọc SQLite tăng dần ([800f37e](https://github.com/nguyenduydan/AgyQuotaManager/commit/800f37ede626e55afc8b025b32f00a49a6dc64f9))
+- **storage:** Tối ưu rebind tài khoản và giảm CPU/RAM nền ([009a2ee](https://github.com/nguyenduydan/AgyQuotaManager/commit/009a2ee7a30fdbd7194272068af54812d1f1c610))
 ## [1.10.1](https://github.com/nguyenduydan/AgyQuotaManager/compare/v1.10.0...v1.10.1) - 2026-12-24
 
 ### Performance
