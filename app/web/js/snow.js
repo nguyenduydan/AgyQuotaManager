@@ -26,6 +26,10 @@ function isLightTheme() {
   return document.documentElement.dataset.theme === 'light';
 }
 
+function isPageInactive() {
+  return document.hidden || !document.hasFocus();
+}
+
 function readSnowPref() {
   try {
     return localStorage.getItem(STORAGE_KEY) !== 'off';
@@ -358,7 +362,7 @@ export function initSnowEffect() {
   }
 
   function resizeCanvas() {
-    if (!enabled || REDUCED_MOTION.matches || document.hidden || window.innerWidth < 10 || window.innerHeight < 10) {
+    if (!enabled || REDUCED_MOTION.matches || isPageInactive() || window.innerWidth < 10 || window.innerHeight < 10) {
       return;
     }
 
@@ -542,7 +546,7 @@ export function initSnowEffect() {
 
   function step(ts) {
     rafId = 0;
-    if (!enabled || document.hidden || REDUCED_MOTION.matches) return;
+    if (!enabled || isPageInactive() || REDUCED_MOTION.matches) return;
 
     if (lastDrawTs && ts - lastDrawTs < FRAME_INTERVAL_MS) {
       rafId = requestAnimationFrame(step);
@@ -624,7 +628,7 @@ export function initSnowEffect() {
   }
 
   function startLoop() {
-    if (!enabled || document.hidden) return;
+    if (!enabled || isPageInactive()) return;
     if (REDUCED_MOTION.matches) {
       canvas.width = 0;
       canvas.height = 0;
@@ -709,7 +713,7 @@ export function initSnowEffect() {
   document.addEventListener(
     'pointerdown',
     (event) => {
-      if (event.button !== 0 || !enabled || document.hidden || REDUCED_MOTION.matches) return;
+      if (event.button !== 0 || !enabled || isPageInactive() || REDUCED_MOTION.matches) return;
       const target = event.target instanceof Element ? event.target.closest(INTERACT_SELECTOR) : null;
       if (!target || target === toggleBtn) return;
       triggerInteraction(event.clientX, event.clientY, target);
@@ -723,15 +727,19 @@ export function initSnowEffect() {
     resizeTimer = setTimeout(resizeCanvas, 100);
   });
 
-  document.addEventListener('visibilitychange', () => {
+  function syncActivity() {
     if (!enabled) return;
-    if (document.hidden) {
+    if (isPageInactive()) {
       stopLoop(false);
     } else {
       if (!REDUCED_MOTION.matches) resizeCanvas();
       startLoop();
     }
-  });
+  }
+
+  document.addEventListener('visibilitychange', syncActivity);
+  addEventListener('blur', syncActivity);
+  addEventListener('focus', syncActivity);
 
   REDUCED_MOTION.addEventListener('change', () => {
     if (!enabled) return;

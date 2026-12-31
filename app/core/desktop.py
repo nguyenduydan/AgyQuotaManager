@@ -140,11 +140,19 @@ def ensure_icon(path: str) -> str:
 class SystemMetrics:
     """Theo dõi RAM, CPU của cụm tiến trình (Python + WebView2 con) và giải phóng working set."""
 
+    METRICS_CACHE_TTL_SEC = 2.5
+    TRIM_COOLDOWN_SEC = 120.0
+
     def __init__(self, db_path: str, start_time: Optional[float] = None) -> None:
         self.db_path = db_path
         self.start_time = start_time or time.time()
+        self._lock = threading.Lock()
         self._prev: dict[str, float] = {"wall": 0.0, "pct": 0.0}
         self._prev_cpu: dict[int, float] = {}
+        self._last_trim = 0.0
+        self._cache_ts = 0.0
+        self._cache_extra: tuple[int, ...] = ()
+        self._cache_val: Optional[dict[str, Any]] = None
         self._win_ready = False
         if sys.platform == "win32":
             self._init_win32()
@@ -196,8 +204,13 @@ class SystemMetrics:
         self._k32.GetProcessTimes.argtypes = [ctypes.c_void_p, ft_p, ft_p, ft_p, ft_p]
         self._win_ready = True
 
-    def trim_memory(self) -> None:
-        """Thu gom rác Python và cắt working set trên Windows."""
+    def trim_memory(self, force: bool = False) -> None:
+        """Thu gom rác Python và cắt working set trên Windows (có cooldown khi gọi tự động)."""
+        now = time.monotonic()
+        with self._lock:
+            if not force and self._last_trim and now - self._last_trim < self.TRIM_COOLDOWN_SEC:
+                return
+            self._last_trim = now
         gc.collect()
         if self._win_ready:
             self._ps.EmptyWorkingSet(self._k32.GetCurrentProcess())
@@ -256,74 +269,87 @@ class SystemMetrics:
         return (ram_bytes, ws_bytes, pmc.PrivateUsage, cpu_sec)
 
     def collect(self, extra_pids: Optional[list[int]] = None) -> Optional[dict[str, Any]]:
-        """Đọc tổng RAM, CPU% của cụm tiến trình (Python + WebView2), kích thước DB và uptime."""
+        """Đọc tổng RAM, CPU% của cụm tiến trình (Python + WebView2), có cache TTL ngắn."""
         if not self._win_ready:
             return None
-        self_pid = os.getpid()
-        total_ram = 0
-        total_ws = 0
-        total_priv = 0
-        py_ram = 0
-        ui_ram = 0
-        proc_count = 0
-        curr_cpu: dict[int, float] = {}
-        for pid in self._process_tree_pids(extra_pids):
-            is_self = pid == self_pid
-            handle = self._k32.GetCurrentProcess() if is_self else self._k32.OpenProcess(0x1000, 0, pid)
-            if not handle:
-                continue
+        extra_key = tuple(sorted(int(p) for p in (extra_pids or ()) if p))
+        now = time.monotonic()
+        with self._lock:
+            if (
+                self._cache_val is not None
+                and extra_key == self._cache_extra
+                and now - self._cache_ts < self.METRICS_CACHE_TTL_SEC
+            ):
+                return dict(self._cache_val)
+            self_pid = os.getpid()
+            total_ram = 0
+            total_ws = 0
+            total_priv = 0
+            py_ram = 0
+            ui_ram = 0
+            proc_count = 0
+            curr_cpu: dict[int, float] = {}
+            for pid in self._process_tree_pids(extra_pids):
+                is_self = pid == self_pid
+                handle = self._k32.GetCurrentProcess() if is_self else self._k32.OpenProcess(0x1000, 0, pid)
+                if not handle:
+                    continue
+                try:
+                    stats = self._read_proc_mem_cpu(handle)
+                finally:
+                    if not is_self:
+                        self._k32.CloseHandle(handle)
+                if stats is None:
+                    continue
+                ram_bytes, ws_bytes, priv_bytes, cpu_sec = stats
+                proc_count += 1
+                total_ram += ram_bytes
+                total_ws += ws_bytes
+                total_priv += priv_bytes
+                if is_self:
+                    py_ram += ram_bytes
+                else:
+                    ui_ram += ram_bytes
+                if cpu_sec is not None:
+                    curr_cpu[pid] = cpu_sec
+            if proc_count == 0:
+                return None
+            wall = time.monotonic()
+            dw = wall - self._prev["wall"]
+            if self._prev["wall"] and dw >= 1.0:
+                delta_cpu = sum(
+                    max(0.0, cpu - self._prev_cpu[pid])
+                    for pid, cpu in curr_cpu.items()
+                    if pid in self._prev_cpu
+                )
+                self._prev["pct"] = int(round(
+                    min(100.0, max(0.0, delta_cpu / (dw * (os.cpu_count() or 1)) * 100.0))
+                ))
+                self._prev["wall"] = wall
+                self._prev_cpu = curr_cpu
+            elif not self._prev["wall"]:
+                self._prev["wall"] = wall
+                self._prev_cpu = curr_cpu
             try:
-                stats = self._read_proc_mem_cpu(handle)
-            finally:
-                if not is_self:
-                    self._k32.CloseHandle(handle)
-            if stats is None:
-                continue
-            ram_bytes, ws_bytes, priv_bytes, cpu_sec = stats
-            proc_count += 1
-            total_ram += ram_bytes
-            total_ws += ws_bytes
-            total_priv += priv_bytes
-            if is_self:
-                py_ram += ram_bytes
-            else:
-                ui_ram += ram_bytes
-            if cpu_sec is not None:
-                curr_cpu[pid] = cpu_sec
-        if proc_count == 0:
-            return None
-        wall = time.monotonic()
-        dw = wall - self._prev["wall"]
-        if self._prev["wall"] and dw >= 1.0:
-            delta_cpu = sum(
-                max(0.0, cpu - self._prev_cpu[pid])
-                for pid, cpu in curr_cpu.items()
-                if pid in self._prev_cpu
-            )
-            self._prev["pct"] = int(round(
-                min(100.0, max(0.0, delta_cpu / (dw * (os.cpu_count() or 1)) * 100.0))
-            ))
-            self._prev["wall"] = wall
-            self._prev_cpu = curr_cpu
-        elif not self._prev["wall"]:
-            self._prev["wall"] = wall
-            self._prev_cpu = curr_cpu
-        try:
-            db_mb = round(os.path.getsize(self.db_path) / 1048576, 1)
-        except OSError:
-            db_mb = 0.0
-        return {
-            "ram_mb": round(total_ram / 1048576, 1),
-            "ws_mb": round(total_ws / 1048576, 1),
-            "priv_mb": round(total_priv / 1048576, 1),
-            "py_ram_mb": round(py_ram / 1048576, 1),
-            "ui_ram_mb": round(ui_ram / 1048576, 1),
-            "proc_count": proc_count,
-            "cpu_pct": int(self._prev["pct"]),
-            "db_mb": db_mb,
-            "pid": self_pid,
-            "uptime": int(time.time() - self.start_time),
-        }
+                db_mb = round(os.path.getsize(self.db_path) / 1048576, 1)
+            except OSError:
+                db_mb = 0.0
+            res = {
+                "ram_mb": round(total_ram / 1048576, 1),
+                "ws_mb": round(total_ws / 1048576, 1),
+                "priv_mb": round(total_priv / 1048576, 1),
+                "py_ram_mb": round(py_ram / 1048576, 1),
+                "ui_ram_mb": round(ui_ram / 1048576, 1),
+                "proc_count": proc_count,
+                "cpu_pct": int(self._prev["pct"]),
+                "db_mb": db_mb,
+                "pid": self_pid,
+                "uptime": int(time.time() - self.start_time),
+            }
+            self._cache_ts = wall
+            self._cache_extra = extra_key
+            self._cache_val = res
+            return dict(res)
 
 
 class WindowManager:

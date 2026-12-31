@@ -243,16 +243,20 @@ setInterval(() => {
   if (!networkState.offline) apiGet('/api/ping').catch(() => {});
 }, 10000);
 
-document.addEventListener('visibilitychange', () => {
-  document.documentElement.dataset.hidden = document.hidden ? '1' : '0';
-});
+function syncHiddenState() {
+  document.documentElement.dataset.hidden = document.hidden || !document.hasFocus() ? '1' : '0';
+}
+syncHiddenState();
+document.addEventListener('visibilitychange', syncHiddenState);
+addEventListener('blur', syncHiddenState);
+addEventListener('focus', syncHiddenState);
 
 setInterval(() => {
   if (!document.hidden && !$('#rsMenu').hidden) renderUpcomingResets();
 }, 1000);
 
 setInterval(() => {
-  if (document.hidden) return;
+  if (document.hidden || !document.hasFocus()) return;
   const now = Date.now() / 1000;
   document.querySelectorAll('[data-until]').forEach((el) => {
     const next = formatDuration(el.dataset.until - now);

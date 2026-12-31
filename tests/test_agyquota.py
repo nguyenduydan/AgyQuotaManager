@@ -1341,6 +1341,98 @@ class TestUpdateMechanism(unittest.TestCase):
             scanner.scan_once()
             self.assertEqual(spy.call_count, 1)
 
+    def test_init_schema_creates_file_indexes_on_existing_db(self):
+        import sqlite3
+        from core.config import SCHEMA_VERSION
+
+        os.makedirs(os.path.dirname(self.cfg.db_path), exist_ok=True)
+        c = sqlite3.connect(self.cfg.db_path)
+        try:
+            c.executescript(
+                "CREATE TABLE files(path TEXT PRIMARY KEY, mtime REAL, size INT);"
+                "CREATE TABLE gen(conv TEXT, idx INT, ts INT, model TEXT, effort TEXT DEFAULT '', source TEXT,"
+                " inp INT, out INT, cw INT, cr INT, ctx INT, ctxmax INT,"
+                " ttft_ms INT DEFAULT 0, gen_ms INT DEFAULT 0, think INT DEFAULT 0, acct TEXT, PRIMARY KEY(conv, idx)) WITHOUT ROWID;"
+                "CREATE TABLE auth(ts INT, email TEXT, src TEXT, file TEXT);"
+                "CREATE TABLE convacct(conv TEXT, ts INT, email TEXT, file TEXT);"
+                "CREATE TABLE exhaust(ts INT, email TEXT, reset INT, file TEXT);"
+            )
+            c.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+            c.commit()
+        finally:
+            c.close()
+
+        db = UsageDatabase(self.cfg.db_path, self.tmp, os.path.join(self.tmp, "missing.json"))
+        db.init_schema()
+        c = db.connect()
+        try:
+            names = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='index'")}
+        finally:
+            c.close()
+        self.assertTrue({"auth_file", "convacct_file", "exhaust_file"}.issubset(names))
+
+    def test_parse_conv_file_incremental_and_fallback(self):
+        import sqlite3
+        from core.storage import parse_conv_file
+
+        conv_dir = os.path.join(self.tmp, "antigravity", "conversations")
+        os.makedirs(conv_dir, exist_ok=True)
+        dbp = os.path.join(conv_dir, "inc-conv.db")
+        sc = sqlite3.connect(dbp)
+        sc.execute("CREATE TABLE steps (idx INT, metadata BLOB)")
+        sc.execute("CREATE TABLE gen_metadata (idx INT, data BLOB)")
+        sc.executemany("INSERT INTO gen_metadata VALUES (?, X'')", [(0,), (1,)])
+        sc.commit()
+        sc.close()
+
+        rows, is_inc = parse_conv_file(dbp, "antigravity")
+        self.assertFalse(is_inc)
+        self.assertEqual([r[1] for r in rows], [0, 1])
+
+        # Không thêm dòng mới -> skip hoàn toàn
+        rows, is_inc = parse_conv_file(dbp, "antigravity", prev_count=2, after_idx=1)
+        self.assertTrue(is_inc)
+        self.assertEqual(rows, [])
+
+        # Thêm dòng idx=2 -> đọc tăng dần đúng 1 dòng
+        sc = sqlite3.connect(dbp)
+        sc.execute("INSERT INTO gen_metadata VALUES (2, X'')")
+        sc.commit()
+        sc.close()
+        rows, is_inc = parse_conv_file(dbp, "antigravity", prev_count=2, after_idx=1)
+        self.assertTrue(is_inc)
+        self.assertEqual([r[1] for r in rows], [2])
+
+        # File bị reset/giảm dòng -> fallback full parse
+        sc = sqlite3.connect(dbp)
+        sc.execute("DELETE FROM gen_metadata WHERE idx >= 1")
+        sc.commit()
+        sc.close()
+        rows, is_inc = parse_conv_file(dbp, "antigravity", prev_count=3, after_idx=2)
+        self.assertFalse(is_inc)
+        self.assertEqual([r[1] for r in rows], [0])
+
+    def test_metrics_cache_and_trim_cooldown(self):
+        m = SystemMetrics(self.cfg.db_path)
+        if not m._win_ready:
+            self.skipTest("Windows only")
+        with mock.patch.object(m, "_process_tree_pids", wraps=m._process_tree_pids) as spy:
+            first = m.collect()
+            second = m.collect()
+            self.assertEqual(first, second)
+            self.assertEqual(spy.call_count, 1)
+            m._cache_ts -= m.METRICS_CACHE_TTL_SEC + 1
+            m.collect()
+            self.assertEqual(spy.call_count, 2)
+
+        with mock.patch("core.desktop.gc.collect") as gc_spy, \
+             mock.patch.object(m._ps, "EmptyWorkingSet"):
+            m.trim_memory()
+            m.trim_memory()
+            self.assertEqual(gc_spy.call_count, 1)
+            m.trim_memory(force=True)
+            self.assertEqual(gc_spy.call_count, 2)
+
     def test_update_sse_payload_validation_and_cooldown(self):
         from core.updater import UpdateService
         upd = UpdateService(self.cfg, SettingsStore(self.cfg.settings_path, self.logger), self.logger)

@@ -283,29 +283,61 @@ static class WebViewHost
             catch { }
         };
 
+        Action<CoreWebView2MemoryUsageTargetLevel> setMemoryLevel = delegate(CoreWebView2MemoryUsageTargetLevel level)
+        {
+            try
+            {
+                if (!wv.IsDisposed && wv.CoreWebView2 != null)
+                {
+                    wv.CoreWebView2.MemoryUsageTargetLevel = level;
+                }
+            }
+            catch { }
+        };
+
+        var idleMemTimer = new System.Windows.Forms.Timer();
+        idleMemTimer.Interval = 15000;
+        idleMemTimer.Tick += delegate
+        {
+            idleMemTimer.Stop();
+            setMemoryLevel(CoreWebView2MemoryUsageTargetLevel.Low);
+        };
+
+        form.Deactivate += delegate
+        {
+            if (form.WindowState != FormWindowState.Minimized)
+            {
+                idleMemTimer.Stop();
+                idleMemTimer.Start();
+            }
+        };
+
+        form.Activated += delegate
+        {
+            idleMemTimer.Stop();
+            if (form.WindowState != FormWindowState.Minimized)
+            {
+                setMemoryLevel(CoreWebView2MemoryUsageTargetLevel.Normal);
+            }
+        };
+
+        form.FormClosed += delegate
+        {
+            idleMemTimer.Stop();
+            idleMemTimer.Dispose();
+        };
+
         form.SizeChanged += delegate
         {
             if (form.WindowState == FormWindowState.Minimized)
             {
-                try
-                {
-                    if (!wv.IsDisposed && wv.CoreWebView2 != null)
-                    {
-                        wv.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Low;
-                    }
-                }
-                catch { }
+                idleMemTimer.Stop();
+                setMemoryLevel(CoreWebView2MemoryUsageTargetLevel.Low);
             }
             else if (lastState == FormWindowState.Minimized)
             {
-                try
-                {
-                    if (!wv.IsDisposed && wv.CoreWebView2 != null)
-                    {
-                        wv.CoreWebView2.MemoryUsageTargetLevel = CoreWebView2MemoryUsageTargetLevel.Normal;
-                    }
-                }
-                catch { }
+                idleMemTimer.Stop();
+                setMemoryLevel(CoreWebView2MemoryUsageTargetLevel.Normal);
                 try { form.BeginInvoke((MethodInvoker)delegate { refreshWebView(); }); } catch { }
             }
             lastState = form.WindowState;
@@ -353,6 +385,15 @@ static class WebViewHost
                     }
                 };
                 wv.CoreWebView2.Navigate(url);
+                if (form.WindowState == FormWindowState.Minimized)
+                {
+                    setMemoryLevel(CoreWebView2MemoryUsageTargetLevel.Low);
+                }
+                else if (Form.ActiveForm != form)
+                {
+                    idleMemTimer.Stop();
+                    idleMemTimer.Start();
+                }
             }
             catch (Exception ex)
             {

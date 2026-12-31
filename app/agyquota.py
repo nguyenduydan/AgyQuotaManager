@@ -168,7 +168,7 @@ class AgyQuotaApp:
                     if not close_to_tray:
                         self.shutdown()
                         os._exit(0)
-                    self.metrics.trim_memory()
+                    self.metrics.trim_memory(force=True)
                 continue
             if now - last > 20:
                 self.last_ping = now
@@ -212,7 +212,7 @@ class AgyQuotaApp:
         threading.Thread(target=compress_ntfs_tree, args=(self.config.data_dir,), daemon=True).start()
         if "--no-window" not in args:
             self.windows.open(url)
-        self.metrics.trim_memory()
+        self.metrics.trim_memory(force=True)
         srv.serve_forever()
 
 

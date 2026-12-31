@@ -25,9 +25,12 @@ CREATE INDEX IF NOT EXISTS gen_ts ON gen(ts);
 CREATE INDEX IF NOT EXISTS gen_acct ON gen(acct, ts);
 CREATE TABLE IF NOT EXISTS auth(ts INT, email TEXT, src TEXT, file TEXT);
 CREATE INDEX IF NOT EXISTS auth_ts ON auth(src, ts);
+CREATE INDEX IF NOT EXISTS auth_file ON auth(file);
 CREATE TABLE IF NOT EXISTS convacct(conv TEXT, ts INT, email TEXT, file TEXT);
 CREATE INDEX IF NOT EXISTS convacct_i ON convacct(conv, ts);
+CREATE INDEX IF NOT EXISTS convacct_file ON convacct(file);
 CREATE TABLE IF NOT EXISTS exhaust(ts INT, email TEXT, reset INT, file TEXT);
+CREATE INDEX IF NOT EXISTS exhaust_file ON exhaust(file);
 """
 
 TOTALS_SQL = (
@@ -108,21 +111,49 @@ def parse_duration_ms(raw: bytes) -> int:
     return int(round(sec * 1000 + nanos / 1_000_000))
 
 
-def parse_conv_file(path: str, source: str) -> list[tuple[Any, ...]]:
-    """Đọc các lượt gọi model từ file SQLite hội thoại của Antigravity."""
+def parse_conv_file(
+    path: str,
+    source: str,
+    prev_count: int = 0,
+    after_idx: int = -1,
+) -> tuple[list[tuple[Any, ...]], bool]:
+    """Đọc lượt gọi model từ SQLite hội thoại; trả (rows, is_incremental)."""
     conv = os.path.basename(path)[:-3]
     fallback = int(os.path.getmtime(path))
+    src_label = SOURCE_LABEL.get(source, source)
     c = sqlite3.connect(Path(path).as_uri() + "?mode=ro", uri=True, timeout=3)
     c.execute("PRAGMA cache_size=-256")
     try:
+        nrows = c.execute("SELECT COUNT(*) FROM gen_metadata").fetchone()[0]
+        is_inc = False
+        start_k = 0
+        raw_items: Optional[list[tuple[int, bytes]]] = None
+        if after_idx >= 0 and prev_count >= 0:
+            if nrows == prev_count:
+                max_idx = c.execute("SELECT COALESCE(MAX(idx), -1) FROM gen_metadata").fetchone()[0]
+                if max_idx == after_idx:
+                    return [], True
+            elif nrows > prev_count:
+                cand = c.execute("SELECT idx, data FROM gen_metadata WHERE idx > ? ORDER BY idx", (after_idx,)).fetchall()
+                if len(cand) == nrows - prev_count:
+                    raw_items = cand
+                    start_k = prev_count
+                    is_inc = True
+        if raw_items is None:
+            raw_items = c.execute("SELECT idx, data FROM gen_metadata ORDER BY idx").fetchall()
+            is_inc = False
+            start_k = 0
+        if not raw_items:
+            return [], is_inc
+
         stamps = []
         for (md,) in c.execute("SELECT metadata FROM steps WHERE metadata IS NOT NULL ORDER BY idx"):
             f = parse_protobuf_fields(md)
             if 9 in f:
                 stamps.append(first_field(parse_protobuf_fields(first_field(f, 1, b"")), 1, 0) or fallback)
         rows = []
-        nrows = c.execute("SELECT COUNT(*) FROM gen_metadata").fetchone()[0]
-        for k, (idx, data) in enumerate(c.execute("SELECT idx, data FROM gen_metadata ORDER BY idx")):
+        for offset, (idx, data) in enumerate(raw_items):
+            k = start_k + offset
             m = parse_protobuf_fields(first_field(parse_protobuf_fields(data), 1, b""))
             u = parse_protobuf_fields(first_field(m, 4, b""))
             cx = parse_protobuf_fields(first_field(parse_protobuf_fields(first_field(m, 9, b"")), 10, b""))
@@ -132,14 +163,14 @@ def parse_conv_file(path: str, source: str) -> list[tuple[Any, ...]]:
             name = re.sub(r"\s*\([^()]*\)\s*$", "", raw_name).strip() or "model-%s" % first_field(u, 1, "?")
             ts = stamps[round(k * (len(stamps) - 1) / max(1, nrows - 1))] if stamps else fallback
             rows.append((
-                conv, idx, ts, name, effort, SOURCE_LABEL.get(source, source),
+                conv, idx, ts, name, effort, src_label,
                 first_field(u, 2, 0), first_field(u, 3, 0), first_field(u, 4, 0), first_field(u, 5, 0),
                 first_field(cx, 1, 0), first_field(cx, 4, 0),
                 parse_duration_ms(first_field(m, 11, b"")),
                 parse_duration_ms(first_field(m, 12, b"")),
                 first_field(u, 9, 0) or 0,
             ))
-        return rows
+        return rows, is_inc
     finally:
         c.close()
 
@@ -311,9 +342,15 @@ class UsageDatabase:
                 c.executescript(SCHEMA)
                 c.execute("PRAGMA user_version=%d" % SCHEMA_VERSION)
                 c.commit()
-            elif c.execute("PRAGMA freelist_count").fetchone()[0] > 256:
-                c.execute("VACUUM")
-                c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+            else:
+                c.execute("CREATE INDEX IF NOT EXISTS auth_file ON auth(file)")
+                c.execute("CREATE INDEX IF NOT EXISTS convacct_file ON convacct(file)")
+                c.execute("CREATE INDEX IF NOT EXISTS exhaust_file ON exhaust(file)")
+                if c.execute("PRAGMA freelist_count").fetchone()[0] > 256:
+                    c.execute("VACUUM")
+                    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                else:
+                    c.commit()
         finally:
             c.close()
 
@@ -354,7 +391,14 @@ class UsageDatabase:
         except (OSError, ValueError):
             return None
 
-    def estimate_5h(self, conn: sqlite3.Connection, email: str, now: int, exhausted_until: Optional[int]) -> dict[str, Any]:
+    def estimate_5h(
+        self,
+        conn: sqlite3.Connection,
+        email: str,
+        now: int,
+        exhausted_until: Optional[int],
+        ex_rows: Optional[list[int]] = None,
+    ) -> dict[str, Any]:
         """Ước lượng phần trăm còn lại của bể 5h dựa trên lịch sử tiêu thụ và mốc exhaust."""
         gem_sql = " AND LOWER(model) LIKE '%gemini%'"
         reqs, tokens, oldest = conn.execute(
@@ -370,7 +414,8 @@ class UsageDatabase:
             if all_reqs > 0:
                 reqs, tokens, oldest, grp = all_reqs, all_tokens, all_oldest, "all"
 
-        ex_rows = [r[0] for r in conn.execute("SELECT ts FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 5", (email,))]
+        if ex_rows is None:
+            ex_rows = [r[0] for r in conn.execute("SELECT ts FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 5", (email,))]
         caps = [
             conn.execute(
                 f"SELECT COALESCE(SUM(inp+out+cw+cr),0) FROM gen WHERE acct=? AND ts>=? AND ts<=?{gem_sql if grp == 'gemini' else ''}",
@@ -419,7 +464,49 @@ class UsageDatabase:
         week_start, _ = range_bounds("7d", tz, now)
         c = self.connect()
         try:
-            emails = {r[0] for r in c.execute("SELECT acct FROM gen GROUP BY acct UNION SELECT email FROM auth")}
+            empty_totals = dict.fromkeys(TOTAL_KEYS, 0)
+            empty_totals["last"] = None
+            last_map: dict[str, Optional[int]] = {}
+            for acct, max_ts in c.execute("SELECT acct, MAX(ts) FROM gen GROUP BY acct"):
+                last_map[acct] = max_ts
+            today_map: dict[str, dict[str, Any]] = {}
+            for r in c.execute(
+                "SELECT acct, COUNT(*), COALESCE(SUM(inp),0), COALESCE(SUM(out),0), "
+                "COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), MAX(ts) "
+                "FROM gen WHERE ts>=? AND ts<? GROUP BY acct",
+                (today, now + 1),
+            ):
+                today_map[r[0]] = dict(zip(TOTAL_KEYS, r[1:]))
+            week_map: dict[str, dict[str, Any]] = {}
+            for r in c.execute(
+                "SELECT acct, COUNT(*), COALESCE(SUM(inp),0), COALESCE(SUM(out),0), "
+                "COALESCE(SUM(cw),0), COALESCE(SUM(cr),0), MAX(ts) "
+                "FROM gen WHERE ts>=? AND ts<? GROUP BY acct",
+                (week_start, now + 1),
+            ):
+                week_map[r[0]] = dict(zip(TOTAL_KEYS, r[1:]))
+            spark_map: dict[str, list[int]] = {}
+            for acct, h, n in c.execute(
+                "SELECT acct, (?-ts)/3600, COUNT(*) FROM gen WHERE ts>? GROUP BY acct, 2",
+                (now, now - 86400),
+            ):
+                arr = spark_map.get(acct)
+                if arr is None:
+                    arr = [0] * 24
+                    spark_map[acct] = arr
+                arr[23 - min(23, h)] = n
+            ex_latest: dict[str, tuple[int, int]] = {}
+            ex_top5: dict[str, list[int]] = {}
+            for ex_email, ex_ts, ex_reset in c.execute("SELECT email, ts, reset FROM exhaust ORDER BY ts DESC"):
+                if ex_email not in ex_latest:
+                    ex_latest[ex_email] = (ex_ts, ex_reset)
+                lst = ex_top5.get(ex_email)
+                if lst is None:
+                    ex_top5[ex_email] = [ex_ts]
+                elif len(lst) < 5:
+                    lst.append(ex_ts)
+
+            emails = set(last_map) | {r[0] for r in c.execute("SELECT email FROM auth")}
             emails |= set(settings_accounts) | set(quota_map)
             active_emails = [e for e in emails if e and not settings_accounts.get(e, {}).get("hidden")]
             cur = {
@@ -429,31 +516,22 @@ class UsageDatabase:
             res = []
             for e in active_emails:
                 s = {**DEFAULT_ACCOUNT, **settings_accounts.get(e, {})}
-                t = dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (e, today, now + 1)).fetchone()))
-                w = dict(zip(TOTAL_KEYS, c.execute(TOTALS_SQL, (e, week_start, now + 1)).fetchone()))
-                last = c.execute("SELECT MAX(ts) FROM gen WHERE acct=?", (e,)).fetchone()[0]
-                ex = c.execute("SELECT ts, reset FROM exhaust WHERE email=? ORDER BY ts DESC LIMIT 1", (e,)).fetchone()
+                ex = ex_latest.get(e)
                 ex_until = ex[1] if ex and ex[1] > now else None
-                spark = [0] * 24
-                for h, n in c.execute(
-                    "SELECT (?-ts)/3600, COUNT(*) FROM gen WHERE acct=? AND ts>? GROUP BY 1",
-                    (now, e, now - 86400),
-                ):
-                    spark[23 - min(23, h)] = n
                 res.append({
                     "email": e,
                     "alias": s["alias"],
                     "current": [k.upper() for k, v in cur.items() if v == e],
-                    "today": t,
-                    "week": w,
-                    "last_active": last,
+                    "today": today_map.get(e) or dict(empty_totals),
+                    "week": week_map.get(e) or dict(empty_totals),
+                    "last_active": last_map.get(e),
                     "quota": quota_map.get(e),
-                    "est": self.estimate_5h(c, e, now, ex_until),
+                    "est": self.estimate_5h(c, e, now, ex_until, ex_rows=ex_top5.get(e, [])),
                     "logged_in": bool(s.get("profile")),
                     "shared": shared_email == e,
                     "exhausted_until": ex_until,
                     "last_exhausted": ex[0] if ex else None,
-                    "spark": spark,
+                    "spark": spark_map.get(e) or [0] * 24,
                 })
             res.sort(key=lambda a: (not a["current"], -(a["last_active"] or 0)))
             return res
@@ -881,13 +959,19 @@ class LogScanner:
                 for mt, sz, p in conv_chunk:
                     try:
                         src_dir = p.split(os.sep)[-3]
-                        rows = parse_conv_file(p, src_dir)
                         conv = os.path.basename(p)[:-3]
-                        if SOURCE_LABEL.get(src_dir, src_dir) == "IDE":
+                        prev_count, prev_max_idx = conn.execute(
+                            "SELECT COUNT(*), COALESCE(MAX(idx), -1) FROM gen WHERE conv=?",
+                            (conv,),
+                        ).fetchone()
+                        rows, is_inc = parse_conv_file(p, src_dir, prev_count=prev_count, after_idx=prev_max_idx)
+                        if rows and SOURCE_LABEL.get(src_dir, src_dir) == "IDE":
                             new_ide_convs.append(conv)
                         with conn:
-                            conn.execute("DELETE FROM gen WHERE conv=?", (conv,))
-                            conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
+                            if not is_inc:
+                                conn.execute("DELETE FROM gen WHERE conv=?", (conv,))
+                            if rows:
+                                conn.executemany("INSERT OR REPLACE INTO gen VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL)", rows)
                             conn.execute("INSERT OR REPLACE INTO files VALUES(?,?,?)", (p, mt, sz))
                             known[p] = (mt, sz)
                     except Exception as e:
