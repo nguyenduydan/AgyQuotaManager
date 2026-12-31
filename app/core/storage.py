@@ -12,7 +12,7 @@ import threading
 import time
 from typing import Any, Callable, Optional
 
-from core.config import ErrorLogger, SCHEMA_VERSION, SOURCE_LABEL, DEFAULT_ACCOUNT
+from core.config import DEFAULT_ACCOUNT, EMAIL_RE, ErrorLogger, SCHEMA_VERSION, SOURCE_LABEL
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS files(path TEXT PRIMARY KEY, mtime REAL, size INT);
@@ -47,7 +47,7 @@ FIRST_SCAN_BATCH = 40
 NEXT_SCAN_BATCH = 120
 
 _LINE_RE = re.compile(r"^[IWEF](\d\d)(\d\d) (\d\d):(\d\d):(\d\d)")
-_AUTH_RE = re.compile(r"applyAuthResult: email=([^,\s]+)")
+_AUTH_RE = re.compile(r"applyAuthResult: email=([^,\s]+),")
 _CONV_RE = re.compile(r"(?:Created conversation|Streaming conversation|found conversation) ([0-9a-f-]{36})")
 _EXH_RE = re.compile(r"Individual quota reached.*?Resets in ((?:\d+h)?(?:\d+m)?(?:[\d.]+s)?)\.")
 
@@ -168,7 +168,10 @@ def parse_log_file(path: str) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ..
             except ValueError:
                 continue
             if (a := _AUTH_RE.search(line)):
-                cur = a[1].lower()
+                candidate = a[1].strip().lower()
+                if not EMAIL_RE.fullmatch(candidate):
+                    continue
+                cur = candidate
                 auth.append((ts, cur, src, path))
                 convs += [(cv, t, cur, path) for cv, t in pending]
                 pending = []
@@ -262,7 +265,8 @@ class UsageDatabase:
         try:
             with open(self.app_storage_path, encoding="utf-8") as f:
                 v = json.load(f).get("agy.onboarding.lastLoginUsername", "")
-            return v.lower() if "@" in v else None
+            email = v.strip().lower() if isinstance(v, str) else ""
+            return email if EMAIL_RE.fullmatch(email) else None
         except (OSError, ValueError):
             return None
 

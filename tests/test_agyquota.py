@@ -79,6 +79,33 @@ class ParseLog(unittest.TestCase):
         self.assertEqual(parse_duration("29m3s"), 29 * 60 + 3)
         self.assertEqual(parse_duration("4.5s"), 4)
 
+    def test_corrupted_interleaved_auth_line_is_ignored(self):
+        content = "\n".join([
+            "I1231 10:58:00.890912       1 server_oauth.go:390] applyAuthResult: email=dan.nguyen@sweetsoE1231 10:58:01.195910     578 customization.go:809] Failed",
+            "I1231 10:58:02.000000       1 server_oauth.go:390] applyAuthResult: email=dan.nguyen@sweetsoft.vE1231 10:58:03.000000     578 customization.go:809] Failed",
+            "I1231 10:58:04.000000       1 server_oauth.go:390] applyAuthResult: email=a@b.comE1231 10:58:05.000000     578 customization.go:809] Failed",
+            "I1231 10:58:06.000000       1 server_oauth.go:390] applyAuthResult: email=invalid@nodot, authMethod=consumer, quotaProject=",
+            "I1231 10:58:07.000000       1 server_oauth.go:390] applyAuthResult: email=Dan.Nguyen@SweetSoft.VN, authMethod=consumer, quotaProject=",
+        ]) + "\n"
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "cli-20261231_105757.log")
+            with open(p, "w", encoding="utf-8") as f:
+                f.write(content)
+            auth, _, _ = parse_log_file(p)
+        self.assertEqual([email for _, email, _, _ in auth], ["dan.nguyen@sweetsoft.vn"])
+
+    def test_ide_account_validates_email(self):
+        with tempfile.TemporaryDirectory() as d:
+            storage_path = os.path.join(d, "app_storage.json")
+            db = UsageDatabase(os.path.join(d, "usage.db"), d, storage_path)
+            for bad in ("dan.nguyen@sweetso", 123, None, ""):
+                with open(storage_path, "w", encoding="utf-8") as f:
+                    json.dump({"agy.onboarding.lastLoginUsername": bad}, f)
+                self.assertIsNone(db.ide_account(), f"Expected None for {bad!r}")
+            with open(storage_path, "w", encoding="utf-8") as f:
+                json.dump({"agy.onboarding.lastLoginUsername": " Dan.Nguyen@SweetSoft.VN "}, f)
+            self.assertEqual(db.ide_account(), "dan.nguyen@sweetsoft.vn")
+
 
 class ParseUsage(unittest.TestCase):
     def test_groups_and_reset(self):
